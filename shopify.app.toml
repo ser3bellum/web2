@@ -1,0 +1,23 @@
+client_id = "f30786d62e574ac4ad4747b7841ebc4e"
+application_url = "https://app.ser3bellum.com/"
+embedded = false
+name = "ser3bellum"
+
+[webhooks]
+api_version = "2026-10"
+
+[[webhooks.subscriptions]]
+compliance_topics = [
+  "customers/data_request",
+  "customers/redact",
+  "shop/redact"
+]
+uri = "https://app.ser3bellum.com/api/webhooks/shopify"
+
+[access_scopes]
+scopes = "read_orders,read_products"
+optional_scopes = []
+use_legacy_install_flow = true
+
+[auth]
+redirect_urls = ["https://api.nango.dev/oauth/callback"]

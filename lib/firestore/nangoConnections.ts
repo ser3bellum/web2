@@ -7,9 +7,15 @@ type NangoConnectionRecord = {
   connectionId: string;
   provider: string;
   status: "connected";
+  shopId?: string;
+  shopDomain?: string;
+  workspaceId?: string;
 };
 
-function getDocumentId(userId: string, providerConfigKey: string) {
+function getDocumentId(
+  userId: string,
+  providerConfigKey: string
+) {
   return `${userId}__${providerConfigKey}`;
 }
 
@@ -18,22 +24,66 @@ export async function upsertNangoConnection(params: {
   providerConfigKey: string;
   connectionId: string;
   provider?: string;
+  shopId?: string;
+  shopDomain?: string;
+  workspaceId?: string;
 }) {
-  const { userId, providerConfigKey, connectionId, provider } = params;
-  const docId = getDocumentId(userId, providerConfigKey);
+  const {
+    userId,
+    providerConfigKey,
+    connectionId,
+    provider,
+    shopId,
+    shopDomain,
+    workspaceId,
+  } = params;
 
-  await db.collection("nango_connections").doc(docId).set(
-    {
-      userId,
-      providerConfigKey,
-      connectionId,
-      provider: provider ?? providerConfigKey,
-      status: "connected",
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    },
-    { merge: true }
-  );
+  const docId = getDocumentId(userId, providerConfigKey);
+  const reference = db.collection("nango_connections").doc(docId);
+
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    const existing = snapshot.data();
+
+    const connectionChanged =
+      snapshot.exists &&
+      existing?.connectionId !== connectionId;
+
+    transaction.set(
+      reference,
+      {
+        userId,
+        providerConfigKey,
+        connectionId,
+        provider: provider ?? providerConfigKey,
+        status: "connected",
+
+        ...(shopId
+          ? { shopId }
+          : connectionChanged
+            ? { shopId: FieldValue.delete() }
+            : {}),
+
+        ...(shopDomain
+          ? { shopDomain }
+          : connectionChanged
+            ? { shopDomain: FieldValue.delete() }
+            : {}),
+
+        ...(workspaceId
+          ? { workspaceId }
+          : connectionChanged
+            ? { workspaceId: FieldValue.delete() }
+            : {}),
+
+        createdAt:
+          existing?.createdAt ?? FieldValue.serverTimestamp(),
+
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  });
 }
 
 export async function getNangoConnection(params: {
@@ -72,6 +122,18 @@ export async function getNangoConnection(params: {
         ? data.provider
         : providerConfigKey,
     status: "connected",
+
+    ...(typeof data.shopId === "string"
+      ? { shopId: data.shopId }
+      : {}),
+
+    ...(typeof data.shopDomain === "string"
+      ? { shopDomain: data.shopDomain }
+      : {}),
+
+    ...(typeof data.workspaceId === "string"
+      ? { workspaceId: data.workspaceId }
+      : {}),
   };
 }
 
@@ -80,7 +142,12 @@ export async function deleteNangoConnection(params: {
   providerConfigKey: string;
   expectedConnectionId: string;
 }) {
-  const { userId, providerConfigKey, expectedConnectionId } = params;
+  const {
+    userId,
+    providerConfigKey,
+    expectedConnectionId,
+  } = params;
+
   const docId = getDocumentId(userId, providerConfigKey);
   const reference = db.collection("nango_connections").doc(docId);
 
@@ -98,7 +165,9 @@ export async function deleteNangoConnection(params: {
       data?.providerConfigKey !== providerConfigKey ||
       data?.connectionId !== expectedConnectionId
     ) {
-      throw new Error("Nango connection changed during disconnect");
+      throw new Error(
+        "Nango connection changed during disconnect"
+      );
     }
 
     transaction.delete(reference);

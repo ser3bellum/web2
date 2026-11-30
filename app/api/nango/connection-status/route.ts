@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { findNangoConnectionId } from "@/lib/nango/findConnectionId";
 import { upsertNangoConnection } from "@/lib/firestore/nangoConnections";
+import { getShopIdentity } from "@/lib/integrations/shopify/getShopIdentity";
+import { saveShopifyInstallation } from "@/lib/firestore/shopifyInstallations";
+import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +13,9 @@ type ConnectionStatusRequest = {
   providerConfigKeys: string[];
 };
 
-function getDefaultPrimaryValue(providerConfigKey: string): string | null {
+function getDefaultPrimaryValue(
+  providerConfigKey: string
+): string | null {
   switch (providerConfigKey) {
     case "meta-marketing-api":
       return "Connected";
@@ -30,21 +36,28 @@ function getDefaultPrimaryValue(providerConfigKey: string): string | null {
   }
 }
 
-type ConnectorStatus = "active" | "awaiting-data" | "failed" | "disconnected";
-function getConnectorStatus(providerConfigKey: string): ConnectorStatus {
-	switch (providerConfigKey) {
-		case "slack":
-		case "meta-marketing-api":
-			return "awaiting-data";
+type ConnectorStatus =
+  | "active"
+  | "awaiting-data"
+  | "failed"
+  | "disconnected";
 
-		case "google-analytics":
-		case "shopify":
-		case "stripe-api-key":
-			return "active";
+function getConnectorStatus(
+  providerConfigKey: string
+): ConnectorStatus {
+  switch (providerConfigKey) {
+    case "slack":
+    case "meta-marketing-api":
+      return "awaiting-data";
 
-		default:
-			return "active";
-	}
+    case "google-analytics":
+    case "shopify":
+    case "stripe-api-key":
+      return "active";
+
+    default:
+      return "active";
+  }
 }
 
 export async function POST(req: Request) {
@@ -70,7 +83,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const { endUserId, providerConfigKeys } = body as ConnectionStatusRequest;
+  const { endUserId, providerConfigKeys } =
+    body as ConnectionStatusRequest;
 
   if (
     typeof endUserId !== "string" ||
@@ -103,43 +117,118 @@ export async function POST(req: Request) {
         };
       }
 
-      const normalizedProviderConfigKey = providerConfigKey.trim();
+      const normalizedProviderConfigKey =
+        providerConfigKey.trim();
+
+      const isShopify =
+        normalizedProviderConfigKey === "shopify";
 
       try {
+        let workspaceId: string | undefined;
+
+        // Reuse the existing Firebase session for Shopify.
+        if (isShopify) {
+          const cookieStore = await cookies();
+
+          const session =
+            cookieStore.get("__Host-sb_auth")?.value;
+
+          if (!session) {
+            throw new Error("Missing Firebase session");
+          }
+
+          const context =
+            await getUserCompanyContext(session);
+
+          if (
+            !context?.user?.id ||
+            context.user.id !== normalizedEndUserId ||
+            !context?.company?.id
+          ) {
+            throw new Error(
+              "Invalid Shopify workspace context"
+            );
+          }
+
+          workspaceId = context.company.id;
+        }
+
         const connectionId = await findNangoConnectionId({
           providerConfigKey: normalizedProviderConfigKey,
           endUserId: normalizedEndUserId,
         });
 
-        await upsertNangoConnection({
-          userId: normalizedEndUserId,
+        if (isShopify && workspaceId) {
+          const { shopId, shopDomain } =
+            await getShopIdentity(connectionId);
+
+          // Persistent record for compliance requests.
+          await saveShopifyInstallation({
+            shopId,
+            shopDomain,
+            workspaceId,
+            userId: normalizedEndUserId,
+            connectionId,
+          });
+
+          // Active Nango connection.
+          await upsertNangoConnection({
+            userId: normalizedEndUserId,
+            providerConfigKey: normalizedProviderConfigKey,
+            connectionId,
+            provider: normalizedProviderConfigKey,
+            shopId,
+            shopDomain,
+            workspaceId,
+          });
+        } else {
+          // Existing behavior for all other connectors.
+          await upsertNangoConnection({
+            userId: normalizedEndUserId,
+            providerConfigKey: normalizedProviderConfigKey,
+            connectionId,
+            provider: normalizedProviderConfigKey,
+          });
+        }
+
+        const isMeta =
+          normalizedProviderConfigKey === "meta-marketing-api";
+
+        const isStripe =
+          normalizedProviderConfigKey === "stripe-api-key";
+
+        return {
           providerConfigKey: normalizedProviderConfigKey,
+          connected: true,
+          status: getConnectorStatus(
+            normalizedProviderConfigKey
+          ),
           connectionId,
-          provider: normalizedProviderConfigKey,
-        });
+          primaryValue: isMeta
+            ? "Basic OAuth connected"
+            : isStripe
+              ? "Payments connected"
+              : getDefaultPrimaryValue(
+                  normalizedProviderConfigKey
+                ),
+          secondaryValue: isMeta
+            ? "Limited access"
+            : isStripe
+              ? "Feeds Sales + Accounting"
+              : connectionId,
+          lastUpdate: null,
+          createdOn: null,
+        };
+      } catch (error: unknown) {
+        if (isShopify) {
+          console.error(
+            "SHOPIFY_CONNECTION_STATUS_FAILED",
+            error instanceof Error
+              ? error.message
+              : "Unknown error"
+          );
+        }
 
-      const isMeta = normalizedProviderConfigKey === "meta-marketing-api";
-      const isStripe = normalizedProviderConfigKey === "stripe-api-key";
-
-      return {
-	    providerConfigKey: normalizedProviderConfigKey,
-	    connected: true,
-	    status: getConnectorStatus(normalizedProviderConfigKey),
-	    connectionId,
-	    primaryValue: isMeta
-		  ? "Basic OAuth connected"
-		  : isStripe
-			? "Payments connected"
-			: getDefaultPrimaryValue(normalizedProviderConfigKey),
-	    secondaryValue: isMeta
-		  ? "Limited access"
-		  : isStripe
-			? "Feeds Sales + Accounting"
-			: connectionId,
-	    lastUpdate: null,
-	    createdOn: null,
-      };
-      } catch {
         return {
           providerConfigKey: normalizedProviderConfigKey,
           connected: false,

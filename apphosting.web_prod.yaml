@@ -40,3 +40,8 @@ env:
     secret: CRON_SECRET
     availability:
       - RUNTIME
+
+  - variable: SHOPIFY_CLIENT_SECRET
+    secret: SHOPIFY_CLIENT_SECRET
+    availability:
+      - RUNTIME

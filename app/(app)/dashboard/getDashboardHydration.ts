@@ -259,21 +259,123 @@ async function getShopifyOrders(params: {
 }) {
   const nango = getNango();
 
-  const res = await nango.get({
-    endpoint: "/admin/api/2025-01/orders.json",
-    providerConfigKey: params.providerConfigKey,
-    connectionId: params.connectionId,
-    params: {
-      status: "any",
-      limit: 250,
-      created_at_min: `${params.from}T00:00:00Z`,
-      created_at_max: `${params.to}T23:59:59Z`,
-      fields:
-        "id,created_at,current_total_price,total_price,currency,financial_status,cancelled_at",
-    },
-  });
+  const orders: any[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | null = null;
 
-  return Array.isArray(res?.data?.orders) ? res.data.orders : [];
+  const query = `
+    query ShopifyOrders($cursor: String, $filter: String!) {
+      orders(
+        first: 250
+        after: $cursor
+        query: $filter
+        sortKey: CREATED_AT
+      ) {
+        nodes {
+          id
+          createdAt
+          cancelledAt
+          displayFinancialStatus
+          currentTotalPriceSet {
+            shopMoney {
+              amount
+              currencyCode
+            }
+          }
+          totalPriceSet {
+            shopMoney {
+              amount
+              currencyCode
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  `;
+
+  const filter =
+    `created_at:>='${params.from}T00:00:00Z' ` +
+    `created_at:<='${params.to}T23:59:59Z'`;
+
+  do {
+    const res: {
+  data: {
+    errors?: { message: string }[];
+    data?: {
+      orders?: {
+        nodes: any[];
+        pageInfo: {
+          hasNextPage: boolean;
+          endCursor: string | null;
+        };
+      };
+    };
+  };
+} = await nango.post({
+      endpoint: "/admin/api/2026-10/graphql.json",
+      providerConfigKey: params.providerConfigKey,
+      connectionId: params.connectionId,
+      data: {
+        query,
+        variables: {
+          cursor,
+          filter,
+        },
+      },
+    });
+
+    if (res.data?.errors?.length) {
+      throw new Error("Shopify GraphQL request failed");
+    }
+
+  const result: {
+  nodes: any[];
+  pageInfo: {
+    hasNextPage: boolean;
+    endCursor: string | null;
+  };
+} | undefined = res.data?.data?.orders;
+
+    if (!Array.isArray(result?.nodes)) {
+      throw new Error("Invalid Shopify orders response");
+    }
+
+    for (const order of result.nodes) {
+      orders.push({
+        id: order.id,
+        created_at: order.createdAt,
+        cancelled_at: order.cancelledAt,
+        financial_status:
+          order.displayFinancialStatus?.toLowerCase() ?? null,
+        current_total_price:
+          order.currentTotalPriceSet?.shopMoney?.amount,
+        total_price:
+          order.totalPriceSet?.shopMoney?.amount,
+        currency:
+          order.currentTotalPriceSet?.shopMoney?.currencyCode ??
+          order.totalPriceSet?.shopMoney?.currencyCode,
+      });
+    }
+
+    if (!result.pageInfo?.hasNextPage) {
+      break;
+    }
+
+    const nextCursor = result.pageInfo.endCursor;
+
+    if (!nextCursor || seenCursors.has(nextCursor)) {
+      throw new Error("Invalid Shopify pagination cursor");
+    }
+
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  } while (cursor);
+
+  return orders;
 }
 
 function sumShopifyOrdersRevenue(orders: any[]) {
