@@ -45,3 +45,8 @@ env:
     secret: SHOPIFY_CLIENT_SECRET
     availability:
       - RUNTIME
+
+  - variable: SHOPIFY_TOKEN_ENCRYPTION_KEY
+    secret: SHOPIFY_TOKEN_ENCRYPTION_KEY
+    availability:
+      - RUNTIME

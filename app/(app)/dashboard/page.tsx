@@ -39,6 +39,19 @@ export default async function DashboardPage({ searchParams }: {
     );
   }
   const endUserId = user.id;
+
+const pendingShopifyInstallation = (await cookies()).get(
+  "sb_shopify_installation"
+)?.value;
+
+if (
+  pendingShopifyInstallation &&
+  /^[a-f0-9]{64}$/.test(pendingShopifyInstallation) &&
+  company.ownerUid === endUserId
+) {
+  redirect("/shopify/complete");
+}
+
   const providerConfigKeys = [...new Set(Object.values(NANGO_INTEGRATION_ID))];
   const connectionResults = await Promise.all(providerConfigKeys.map(async (providerConfigKey) => {
     try {

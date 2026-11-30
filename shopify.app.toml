@@ -20,4 +20,7 @@ optional_scopes = []
 use_legacy_install_flow = true
 
 [auth]
-redirect_urls = ["https://api.nango.dev/oauth/callback"]
+redirect_urls = [
+  "https://api.nango.dev/oauth/callback",
+  "https://app.ser3bellum.com/api/shopify/callback"
+]

@@ -31,3 +31,4 @@ env:
     secret: CRON_SECRET@1
     availability:
       - RUNTIME
+  
