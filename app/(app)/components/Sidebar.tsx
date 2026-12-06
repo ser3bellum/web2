@@ -6,8 +6,9 @@ import { LogoutButton } from "app/(app)/components/LogoutButton";
 import { cn } from "app/(app)/lib/cn";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Menu, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Home, Menu, X } from "lucide-react";
+import { ConnectorLogo } from "./ConnectorLogo";
 import type { Dictionary } from "@/lib/i18n/getDictionary";
 import {
   DASHBOARD_KPI_DEFINITIONS,
@@ -101,9 +102,40 @@ export function Sidebar({
 	const pathname = usePathname();
 	const router = useRouter();
 	const searchParams = useSearchParams();
+	const dashboardParams = new URLSearchParams();
+	for (const key of ["company", "from", "to"]) {
+		const value = searchParams.get(key);
+		if (value) dashboardParams.set(key, value);
+	}
+	const dashboardQuery = dashboardParams.toString();
+	const dashboardHref = dashboardQuery ? `/dashboard?${dashboardQuery}` : "/dashboard";
 	const [mobileOpen, setMobileOpen] = useState(false);
 	const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
 	const [appsOpen, setAppsOpen] = useState(false);
+	const appsListRef = useRef<HTMLDivElement>(null);
+	const appsRowsRef = useRef<HTMLDivElement>(null);
+	const [hasMoreAppsBelow, setHasMoreAppsBelow] = useState(false);
+
+	useEffect(() => {
+		const list = appsListRef.current;
+		const rows = appsRowsRef.current;
+		if (!appsOpen || !list || !rows) return;
+
+		const updateScrollCue = () => {
+			setHasMoreAppsBelow(list.scrollHeight - list.clientHeight - list.scrollTop > 1);
+		};
+		const observer = new ResizeObserver(updateScrollCue);
+
+		updateScrollCue();
+		observer.observe(list);
+		observer.observe(rows);
+		list.addEventListener("scroll", updateScrollCue, { passive: true });
+
+		return () => {
+			observer.disconnect();
+			list.removeEventListener("scroll", updateScrollCue);
+		};
+	}, [appsOpen]);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [companyOpen, setCompanyOpen] = useState(false);
   const [connections, setConnections] = useState<ConnectionState>({});
@@ -328,11 +360,11 @@ const handleRefresh = async () => {
     "fixed inset-y-0 left-0 z-[100] h-dvh w-[min(18rem,calc(100vw-3rem))] border-r border-white/40",
     "bg-[linear-gradient(180deg,rgba(255,255,255,0.78)_0%,rgba(255,255,255,0.48)_40%,rgba(237,233,254,0.25)_100%)]",
     "backdrop-blur-xl shadow-[0_2px_12px_rgba(0,0,0,0.12)] transition-transform duration-200 ease-out",
-    "md:static md:z-50 md:h-full md:w-72 md:translate-x-0 md:shadow-[0_2px_4px_rgba(0,0,0,0.08)]",
+    "md:sticky md:top-[73px] md:z-30 md:h-[calc(100dvh_-_73px)] md:w-72 md:shrink-0 md:self-start md:translate-x-0 md:shadow-[0_2px_4px_rgba(0,0,0,0.08)]",
     mobileOpen ? "translate-x-0" : "-translate-x-full",
   )}
 >
-			<div className="relative flex h-dvh flex-col px-6 pb-3 pt-5 md:h-screen">
+			<div className="relative flex h-dvh flex-col px-6 pb-3 pt-14 md:h-full md:pb-6 md:pt-5 md:overflow-y-auto">
 				<button
 					type="button"
 					onClick={() => setMobileOpen(false)}
@@ -341,16 +373,7 @@ const handleRefresh = async () => {
 				>
 					<X size={20} />
 				</button>
-				<div className="mb-6 flex h-20 items-center justify-center">
-					<img
-						src="/brand/ser3bellum-logo-final.svg"
-						alt="Ser3bellum"
-						aria-label="Ser3bellum"
-						className="max-h-14 w-auto object-contain"
-					/>
-				</div>
-
-				{companySwitcher && companySwitcher.companies.length > 1 && (
+				{companySwitcher && companySwitcher.companies.length > 1 ? (
 					<>
 						<button
 							type="button"
@@ -419,6 +442,16 @@ const handleRefresh = async () => {
 							</div>
 						</div>
 					</>
+				) : (
+					<Link
+						href={dashboardHref}
+						onClick={() => setMobileOpen(false)}
+						aria-current={pathname === "/dashboard" ? "page" : undefined}
+						className="flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 text-lg font-semibold tracking-tight text-slate-900 transition hover:bg-white/60 hover:text-blue-600"
+					>
+						<Home size={20} className="shrink-0 text-slate-500" aria-hidden="true" />
+						<span className="truncate">{companyName.trim() || "Ser3bellum"}</span>
+					</Link>
 				)}
 
 
@@ -448,8 +481,8 @@ const handleRefresh = async () => {
 						)}
 					>
 						<div className="overflow-hidden">
-							<div id="sidebar-apps-list" inert={!appsOpen} className="mt-2 mb-2 max-h-48 overflow-y-auto overscroll-contain pr-1">
-	<div className="flex flex-col gap-1">
+							<div id="sidebar-apps-list" ref={appsListRef} inert={!appsOpen} className="mt-2 max-h-48 overflow-y-auto overscroll-contain pr-1">
+	<div ref={appsRowsRef} className="flex flex-col gap-1">
 		{connectors.map((connector) => (
 			<button
 				type="button"
@@ -467,11 +500,15 @@ const handleRefresh = async () => {
 
 				<ConnectorDot status={connector.status} />
 
-				<span className="truncate pl-1">{connector.label}</span>
+				<ConnectorLogo connectorId={connector.id} label={connector.label} decorative />
+				<span className="truncate">{connector.label}</span>
 			</button>
 		))}
 	</div>
 </div>
+							<div aria-hidden="true" className="flex h-5 items-center justify-center text-slate-500">
+								{appsOpen && hasMoreAppsBelow && <ChevronIcon />}
+							</div>
 					</div>
 </div>
 					{/* History */}

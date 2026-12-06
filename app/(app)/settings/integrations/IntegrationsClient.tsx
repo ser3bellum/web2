@@ -1,12 +1,14 @@
 "use client";
 
 import Nango from "@nangohq/frontend";
+import { Copy } from "lucide-react";
+import { ConnectorLogo } from "app/(app)/components/ConnectorLogo";
 import { ConnectIntegrationModal } from "app/(app)/components/ConnectIntegrationModal";
 import PageShell from "app/(app)/components/PageShell";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import type { Dictionary } from "@/lib/i18n/getDictionary";
-import { NANGO_INTEGRATION_ID,
+import { INTEGRATION_DEFINITIONS, NANGO_INTEGRATION_ID,
   type IntegrationKey,
 } from "app/(app)/lib/integrations";
 
@@ -20,7 +22,6 @@ type Integration = {
   name: string;
   subtitle: string;
   primaryLabel: string;
-  primaryValue: string | null;
   secondaryLabel?: string;
   secondaryValue?: string | null;
   lastUpdate: string | null;
@@ -28,6 +29,14 @@ type Integration = {
   connected: boolean;
   connectionId: string | null;
 };
+
+const providerKeyByIntegration = new Map(
+  INTEGRATION_DEFINITIONS.map(({ key, providerConfigKey }) => [key, providerConfigKey]),
+);
+
+function getProviderConfigKey(key: IntegrationKey) {
+  return providerKeyByIntegration.get(key) ?? NANGO_INTEGRATION_ID[key];
+}
 
 type Props = {
   dictionary: Dictionary;
@@ -45,47 +54,90 @@ function Toggle({
   checked,
   connectedLabel,
   disconnectedLabel,
+  actionLabel,
+  onClick,
 }: {
   checked: boolean;
   connectedLabel: string;
   disconnectedLabel: string;
+  actionLabel: string;
+  onClick: () => void;
 }) {
   return (
     <div className="flex items-center gap-3">
-      <div className="text-right leading-tight">
-        <div className="text-[11px] font-medium text-zinc-600">
-          {checked ? connectedLabel : disconnectedLabel}
-        </div>
-      </div>
-
-      <div className="pointer-events-none">
-        <button
-          type="button"
-          aria-pressed={checked}
+      <button
+        type="button"
+        aria-label={actionLabel}
+        aria-haspopup="dialog"
+        className={[
+          "relative inline-flex h-7 w-14 items-center rounded-full border transition",
+          "hover:brightness-95 active:brightness-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600",
+          checked
+            ? "border-indigo-300/50 bg-gradient-to-r from-sky-200 to-[#7b5be4c9] shadow"
+            : "border-zinc-300 bg-zinc-100",
+        ].join(" ")}
+        onClick={onClick}
+      >
+        <span
           className={[
-            "relative inline-flex h-7 w-14 items-center rounded-full border transition",
-            checked
-              ? "border-blue-700/30 bg-blue-700"
-              : "border-zinc-300 bg-zinc-100",
+            "inline-block h-6 w-6 transform rounded-full bg-white shadow transition",
+            checked ? "translate-x-7" : "translate-x-1",
           ].join(" ")}
-        >
-          <span
-            className={[
-              "inline-block h-6 w-6 transform rounded-full bg-white shadow transition",
-              checked ? "translate-x-7" : "translate-x-1",
-            ].join(" ")}
-          />
-        </button>
-      </div>
+        />
+      </button>
+      <span className="text-[11px] font-medium leading-tight text-zinc-600">
+        {checked ? connectedLabel : disconnectedLabel}
+      </span>
     </div>
   );
 }
 
-function LogoMark({ name }: { name: string }) {
-  const letter = name?.trim()?.[0]?.toUpperCase() ?? "?";
+function LogoMark({ integration }: { integration: Integration }) {
   return (
     <div className="grid h-12 w-12 place-items-center rounded-xl border border-zinc-200 bg-white shadow-sm">
-      <span className="text-base font-semibold text-zinc-800">{letter}</span>
+      <ConnectorLogo connectorId={integration.key} label={integration.name} decorative size={24} />
+    </div>
+  );
+}
+
+function IntegrationIdentifier({
+  label,
+  value,
+  expanded = false,
+}: {
+  label: string;
+  value: string;
+  expanded?: boolean;
+}) {
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const displayValue = expanded || value.length <= 5 ? value : `…${value.slice(-5)}`;
+
+  async function copyIdentifier() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("failed");
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-sm text-zinc-500">
+      <span className="font-medium">{label}</span>
+      <span aria-hidden="true">·</span>
+      <button
+        type="button"
+        onClick={copyIdentifier}
+        title={value}
+        aria-label={`Copy ${label}: ${value}`}
+        className="inline-flex min-w-0 items-center gap-1.5 rounded text-zinc-700 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+      >
+        <code className="min-w-0 break-all text-left font-mono text-sm">{displayValue}</code>
+        <Copy size={14} className="shrink-0" aria-hidden="true" />
+      </button>
+      <span aria-live="polite" className="text-xs">
+        {copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Couldn’t copy" : ""}
+      </span>
     </div>
   );
 }
@@ -93,78 +145,70 @@ function LogoMark({ name }: { name: string }) {
 function IntegrationCard({
   integration,
   onToggle,
-  onEdit,
   t,
 }: {
   integration: Integration;
-  onToggle: (key: IntegrationKey, next: boolean) => void;
-  onEdit: (key: IntegrationKey) => void;
+  onToggle: () => void;
   t: Dictionary["integrations"];
 }) {
   return (
-    <div className="soft-card p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-4">
-         <div className="shrink-0">
-        <LogoMark name={integration.name} />
+    <div className="soft-card flex flex-col p-5">
+      <div className="flex items-center gap-4">
+        <div className="shrink-0">
+          <LogoMark integration={integration} />
         </div>
-
-       <div className="min-w-0">
-       <div className="truncate text-lg font-semibold text-zinc-900">
-      {integration.name}
-       </div>
-       <div className="text-sm text-zinc-500">
-      {integration.subtitle}
-      </div>
-      </div>
-    </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          <Toggle
-          checked={integration.connected}
-          connectedLabel={t.connected}
-          disconnectedLabel={t.disconnected}
-          />
-          <div className="text-[11px] text-zinc-500">
-            {t.lastUpdate} {integration.lastUpdate ?? ""}
+        <div className="min-w-0">
+          <div className="break-words text-lg font-semibold text-zinc-900">
+            {integration.name}
           </div>
+          {integration.connected && (
+            <div className="text-sm text-zinc-500">{integration.subtitle}</div>
+          )}
         </div>
+      </div>
+
+      <div className="mt-3 text-right text-[11px] text-zinc-500">
+        {t.lastUpdate} {integration.lastUpdate ?? ""}
       </div>
 
       <div className="mt-6">
         <div className="text-xl font-semibold text-indigo-700">
           {integration.primaryLabel}
         </div>
-        <div className="mt-1 text-sm text-zinc-600">
-          {integration.primaryValue ?? ""}
-        </div>
 
-        {integration.secondaryLabel ? (
+        {integration.secondaryLabel && integration.secondaryValue && (
           <div className="mt-4">
-            <div className="text-sm font-medium text-zinc-500">
-              {integration.secondaryLabel}
-            </div>
-            <div className="mt-1 text-sm text-zinc-600">
-              {integration.secondaryValue ?? ""}
-            </div>
+            <IntegrationIdentifier
+              key={integration.secondaryValue}
+              label={integration.secondaryLabel}
+              value={integration.secondaryValue}
+            />
           </div>
-        ) : null}
+        )}
       </div>
 
-      <div className="mt-7 flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={() => onEdit(integration.key)}
-          className="rounded-2xl bg-gradient-to-r from-sky-200 to-[#7b5be4c9] px-6 py-2.5 text-sm font-medium text-white shadow hover:brightness-95 active:brightness-90"
-        >
-          {t.edit}
-        </button>
-
-        <div className="flex items-center gap-2 text-xs text-zinc-300">
-          <span>{t.createdOn}</span>
-          <span className="inline-block h-3.5 w-3.5 rounded border border-zinc-200 bg-white" />
-          <span className="text-zinc-300">{integration.createdOn ?? ""}</span>
-        </div>
-      </div>
+      <footer className="mt-auto flex flex-col gap-3 pt-7">
+        {integration.connected && (
+          <div className="text-right text-xs text-zinc-500">
+            {t.createdOn}{" "}
+            {integration.createdOn ? (
+              <time dateTime={integration.createdOn}>
+                {new Intl.DateTimeFormat(undefined, {
+                  dateStyle: "medium",
+                  timeZone: "UTC",
+                }).format(new Date(integration.createdOn))}
+              </time>
+            ) : "—"}
+          </div>
+        )}
+        <Toggle
+          checked={integration.connected}
+          connectedLabel={t.connected}
+          disconnectedLabel={t.disconnected}
+          actionLabel={`${integration.connected ? t.edit : t.connect} ${integration.name}`}
+          onClick={onToggle}
+        />
+      </footer>
     </div>
   );
 }
@@ -193,7 +237,7 @@ function IntegrationManagementModal({
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-        providerConfigKey: NANGO_INTEGRATION_ID[integration.key],
+        providerConfigKey: getProviderConfigKey(integration.key),
         }),
       });
 
@@ -247,6 +291,16 @@ function IntegrationManagementModal({
             {integration.connected ? "Connected" : "Disconnected"}
           </div>
         </div>
+
+        {integration.secondaryLabel && integration.secondaryValue && (
+          <div className="mt-4">
+            <IntegrationIdentifier
+              label={integration.secondaryLabel}
+              value={integration.secondaryValue}
+              expanded
+            />
+          </div>
+        )}
 
         <div className="mt-6 flex flex-col gap-3">
           <button
@@ -302,7 +356,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Google Analytics",
       subtitle: t.autoTrackOn,
       primaryLabel: t.property,
-      primaryValue: null,
       secondaryLabel: t.propertyId,
       secondaryValue: null,
       lastUpdate: null,
@@ -317,7 +370,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Shopify",
       subtitle: t.autoTrackOn,
       primaryLabel: t.store,
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -328,7 +380,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "WooCommerce",
       subtitle: t.autoTrackOn,
       primaryLabel: "Store",
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -341,7 +392,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Google Ads",
       subtitle: t.autoTrackOn,
       primaryLabel: "Campaigns",
-      primaryValue: null,
       secondaryLabel: "Customer ID",
       secondaryValue: null,
       lastUpdate: null,
@@ -354,7 +404,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Meta Ads",
       subtitle: t.autoTrackOn,
       primaryLabel: t.account,
-      primaryValue: null,
       secondaryLabel: "Ad Account ID",
       secondaryValue: null,
       lastUpdate: null,
@@ -367,7 +416,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Brevo",
       subtitle: t.autoTrackOn,
       primaryLabel: "Marketing account",
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -380,7 +428,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "HubSpot",
       subtitle: t.autoTrackOn,
       primaryLabel: "CRM account",
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -391,7 +438,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Salesforce",
       subtitle: t.autoTrackOn,
       primaryLabel: "CRM account",
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -404,7 +450,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Stripe",
       subtitle: t.autoTrackOn,
       primaryLabel: "Payments account",
-      primaryValue: null,
       secondaryLabel: "Revenue source",
       secondaryValue: null,
       lastUpdate: null,
@@ -417,7 +462,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "QuickBooks",
       subtitle: t.autoTrackOn,
       primaryLabel: "Accounting account",
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -430,7 +474,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Calendly",
       subtitle: t.autoTrackOn,
       primaryLabel: "Scheduling account",
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -441,7 +484,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Google Calendar",
       subtitle: t.autoTrackOn,
       primaryLabel: "Calendar",
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -454,7 +496,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Slack",
       subtitle: t.autoTrackOn,
       primaryLabel: t.workspace,
-      primaryValue: null,
       secondaryLabel: t.teamId,
       secondaryValue: null,
       lastUpdate: null,
@@ -467,7 +508,6 @@ export default function IntegrationsClient({ dictionary }: Props) {
       name: "Notion",
       subtitle: t.autoTrackOn,
       primaryLabel: t.workspace,
-      primaryValue: null,
       lastUpdate: null,
       createdOn: null,
       connected: false,
@@ -504,10 +544,18 @@ export default function IntegrationsClient({ dictionary }: Props) {
 
         const data = await res.json();
 
+        const endUserId = [data.endUserId, data.user?.id, data.id].find(
+          (value): value is string => typeof value === "string" && value.trim().length > 0,
+        );
+        if (!endUserId) {
+          console.error("Authenticated user response is missing an end-user ID");
+          return;
+        }
+
         if (!cancelled) {
           setAuthUser({
-            endUserId: data.endUserId,
-            email: data.email ?? null,
+            endUserId,
+            email: data.email ?? data.user?.email ?? null,
           });
         }
       } catch (error) {
@@ -525,10 +573,11 @@ export default function IntegrationsClient({ dictionary }: Props) {
   const loadStatus = async () => {
     if (!authUser?.endUserId) return;
 
-    const providerConfigKeys = Object.values(NANGO_INTEGRATION_ID);
+    const providerConfigKeys = [...new Set(providerKeyByIntegration.values())];
 
     const res = await fetch("/api/nango/connection-status", {
       method: "POST",
+      cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         endUserId: authUser.endUserId,
@@ -543,21 +592,28 @@ export default function IntegrationsClient({ dictionary }: Props) {
 
     const data = await res.json();
 
+    if (!Array.isArray(data?.results)) {
+      console.error("Invalid integration connection status response");
+      return;
+    }
+
     const statusMap = new Map<
       string,
       {
-        connected: boolean;
+        connected?: boolean;
+        status?: "active" | "awaiting-data" | "failed" | "disconnected";
         connectionId: string | null;
-        primaryValue: string | null;
         secondaryValue: string | null;
         lastUpdate: string | null;
-        createdOn: string | null;
+        createdOn?: string | null;
+        createdAt?: string | null;
+        created_at?: string | null;
       }
     >(data.results.map((r: any) => [r.providerConfigKey, r]));
 
     setIntegrations((prev) =>
       prev.map((i) => {
-        const providerConfigKey = NANGO_INTEGRATION_ID[i.key];
+        const providerConfigKey = getProviderConfigKey(i.key);
         const status = statusMap.get(providerConfigKey);
 
         if (!status) {
@@ -565,21 +621,24 @@ export default function IntegrationsClient({ dictionary }: Props) {
             ...i,
             connected: false,
             connectionId: null,
-            primaryValue: null,
             secondaryValue: null,
             lastUpdate: null,
             createdOn: null,
           };
         }
 
+        const createdOn = [status.createdOn, status.createdAt, status.created_at].find(
+          (value): value is string =>
+            typeof value === "string" && Number.isFinite(Date.parse(value)),
+        );
+
         return {
           ...i,
-          connected: status.connected,
+          connected: status.connected ?? (status.status === "active" || status.status === "awaiting-data"),
           connectionId: status.connectionId,
-          primaryValue: status.primaryValue,
           secondaryValue: status.secondaryValue,
           lastUpdate: status.lastUpdate,
-          createdOn: status.createdOn,
+          createdOn: createdOn ? new Date(createdOn).toISOString() : null,
         };
       })
     );
@@ -596,7 +655,7 @@ export default function IntegrationsClient({ dictionary }: Props) {
       return;
     }
 
-    const integrationId = NANGO_INTEGRATION_ID[key];
+    const integrationId = getProviderConfigKey(key);
 
     const res = await fetch("/api/nango/connect-session", {
       method: "POST",
@@ -703,26 +762,13 @@ export default function IntegrationsClient({ dictionary }: Props) {
               key={integration.key}
               integration={integration}
               t={t}
-              onToggle={async (key, next) => {
-              const integration = integrations.find((i) => i.key === key);
-
-              if (!integration) return;
-
-              // Already connected â†’ do nothing for now
-              if (integration.connected) {
-              console.log("Integration already connected:", key);
-              return;
-              }
-
-              // Only start OAuth when not connected yet
-              if (next) {
-              await connect(key);
-              }
+              onToggle={async () => {
+                if (integration.connected) {
+                  setManageOpen(integration);
+                  return;
+                }
+                await connect(integration.key);
               }}
-             onEdit={(key) => {
-            const selected = integrations.find((i) => i.key === key);
-            if (selected) setManageOpen(selected);
-            }}
             />
           ))}
         </div>

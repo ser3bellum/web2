@@ -78,40 +78,46 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const trialEnd = serializeDate(user.trialEnd ?? user.accessUntil);
 
   return (
-    <div className="flex h-dvh min-w-0 overflow-hidden">
-      <Sidebar
-        companyName={company?.name ?? user?.companyName ?? "Company"}
-        userEmail={user?.email ?? ""}
+    <div className="relative flex h-dvh min-w-0 flex-col overflow-hidden [--app-header-height:65px] md:[--app-header-height:73px] [&>.sb-topbar]:absolute [&>.sb-topbar]:inset-x-0">
+      <TopBar
+        companyName={company?.name ?? user?.companyName ?? "Ser3bellum"}
         userName={user?.name ?? ""}
+        userEmail={user?.email ?? ""}
         avatarUrl={user?.avatarUrl ?? null}
-        endUserId={endUserId}
         dictionary={dictionary}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden app-gradient">
-        <DailyReportModalController workspaceId={company?.id ?? user.id} />
-
-        <TopBar
-          companyName={company?.name ?? user?.companyName ?? "Ser3bellum"}
-          userName={user?.name ?? ""}
-          userEmail={user?.email ?? ""}
-          avatarUrl={user?.avatarUrl ?? null}
-          dictionary={dictionary}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div
+          className="shrink-0 md:w-72 md:px-3 md:pb-6 md:pt-[calc(var(--app-header-height)_+_1.5rem)] md:[&>aside]:h-full md:[&>aside]:w-full md:[&>aside]:rounded-2xl md:[&>aside]:border"
+        >
+          <Sidebar
+            companyName={company?.name ?? user?.companyName ?? "Company"}
+            userEmail={user?.email ?? ""}
+            userName={user?.name ?? ""}
+            avatarUrl={user?.avatarUrl ?? null}
+            endUserId={endUserId}
+            dictionary={dictionary}
           />
+        </div>
 
-        <main className="-mt-16 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-transparent pt-16 md:-mt-[72px] md:pt-[72px]">
-          <div className="px-4 pt-6 lg:px-8">
-            <TrialBanner
-              billingStatus={
-                user.billingStatus ?? user.subscriptionStatus ?? ""
-              }
-              trialEnd={trialEnd}
-              cancelAtPeriodEnd={user.cancelAtPeriodEnd ?? false}
-            />
-          </div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden app-gradient">
+          <DailyReportModalController workspaceId={company?.id ?? user.id} />
 
-          {children}
-        </main>
+          <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-transparent pt-[var(--app-header-height)]">
+            <div className="px-4 pt-6 lg:px-8">
+              <TrialBanner
+                billingStatus={
+                  user.billingStatus ?? user.subscriptionStatus ?? ""
+                }
+                trialEnd={trialEnd}
+                cancelAtPeriodEnd={user.cancelAtPeriodEnd ?? false}
+              />
+            </div>
+
+            {children}
+          </main>
+        </div>
       </div>
     </div>
   );

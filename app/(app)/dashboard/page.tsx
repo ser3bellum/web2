@@ -72,7 +72,7 @@ export default async function DashboardPage({ searchParams }: {
 
   return (
     <div className="flex w-full flex-col">
-      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 px-4 pb-8 pt-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 pb-8 pt-6 md:py-0 md:ml-0 md:pl-1 lg:pr-8">
         <TrialBanner
           billingStatus={user.billingStatus ?? user.subscriptionStatus ?? ""}
           trialEnd={user.trialEnd ?? user.accessUntil ?? null}

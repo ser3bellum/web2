@@ -11,7 +11,6 @@ import type React from "react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DayPicker, type DateRange as DayPickerRange } from "react-day-picker";
-import { Home } from "lucide-react";
 import type { Dictionary } from "@/lib/i18n/getDictionary";
 
 type UiDateRange = {
@@ -70,39 +69,7 @@ function formatRangeLabel(r: DayPickerRange | undefined) {
 	if (r?.from) return `${formatShort(r.from)} – …`;
 	return "Select dates";
 }
-function DashboardHomeLink({
-	companyId,
-	companyName,
-	from,
-	to,
-}: {
-	companyId?: string | null;
-	companyName?: string | null;
-	from?: string | null;
-	to?: string | null;
-}) {
-	const params = new URLSearchParams();
-
-	if (companyId) params.set("company", companyId);
-	if (from) params.set("from", from);
-	if (to) params.set("to", to);
-
-	const href = `/dashboard${params.toString() ? `?${params.toString()}` : ""}`;
-	const hasCompanyName = !!companyName?.trim();
-
-	return (
-		<Link
-			href={href}
-			title="Return to dashboard"
-			className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-lg px-1 py-1 text-lg font-semibold tracking-tight text-slate-900 transition hover:bg-slate-100 hover:text-blue-600 md:max-w-[260px] md:gap-2.5 md:px-2 md:text-2xl"
-		>
-			<Home size={22} className="hidden shrink-0 text-slate-500 md:block" />
-			{hasCompanyName && <span className="truncate">{companyName}</span>}
-		</Link>
-	);
-}
-	export function TopBar({
-  companyName,
+export function TopBar({
   workspaceId,
   userName,
   userEmail,
@@ -435,7 +402,7 @@ const mailCount = messages.filter((item) => item.unread).length;
 			{open && (
 				<div
 					aria-hidden
-					className="fixed inset-x-0 bottom-0 top-14 z-40 bg-white/10 backdrop-blur-md backdrop-saturate-150"
+					className="fixed inset-x-0 bottom-0 top-[73px] z-40 bg-white/10 backdrop-blur-md backdrop-saturate-150"
 					onPointerDown={closeWithoutCommit}
 				/>
 			)}
@@ -443,14 +410,11 @@ const mailCount = messages.filter((item) => item.unread).length;
 			<header className="sb-topbar sticky top-0 z-50 w-full border-b border-white/40 bg-white/60 backdrop-blur">
 				<div className="mx-auto flex h-16 w-full min-w-0 items-center gap-2 px-3 pl-14 md:h-[72px] md:gap-3 md:px-4">
 					
-					{/* Left: Company (clickable → dashboard) */}
-
-					<div className="min-w-0 flex-1 md:min-w-[180px] md:flex-none">
-					<DashboardHomeLink
-						companyId={searchParams.get("company")}
-						companyName={companyName}
-						from={searchParams.get("from")}
-						to={searchParams.get("to")}
+					<div className="flex min-w-0 flex-1 items-center md:-ml-4 md:w-72 md:flex-none md:justify-center">
+						<img
+							src="/brand/ser3bellum-logo-final.svg"
+							alt="Ser3bellum"
+							className="h-9 w-30 max-w-full object-contain object-left md:h-12 md:w-46 md:object-center"
 						/>
 					</div>
 
