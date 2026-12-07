@@ -114,7 +114,7 @@ function toNumber(value: unknown): number | null {
   return null;
 }
 
-function getHydratedSourcesForCard(
+export function getHydratedSourcesForCard(
   cardId: DashboardCardId,
   hydrationCards?: DashboardHydrationCard[],
 ): DashboardCardSource[] | undefined {
@@ -479,7 +479,9 @@ export function DashboardCardView({
     <Card
       title={title}
       subtitle={subtitle}
-      sources={hydratedSources}
+      sources={isReport
+        ? hydratedSources
+        : hydratedSources?.map((source) => ({ ...source, connected: true }))}
       updatedLabel={updatedLabel}
       data-report-card={isReport ? "true" : undefined}
       className={

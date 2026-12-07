@@ -91,7 +91,7 @@ if (
           trialEnd={user.trialEnd ?? user.accessUntil ?? null}
           cancelAtPeriodEnd={user.cancelAtPeriodEnd ?? false}
         />
-        <SelectableKpiStrip kpis={kpis} labels={dictionary.dashboard.kpis} />
+        <SelectableKpiStrip kpis={kpis} labels={dictionary.dashboard.kpis} hydrationCards={hydration.cards} />
         <section>
           <DashboardCardsGrid
             hydrationCards={hydration?.cards ?? []} labels={dictionary.dashboard}

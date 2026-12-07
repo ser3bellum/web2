@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import type {
   DashboardCardDef,
@@ -14,7 +15,7 @@ import {
   saveJson,
 } from "app/(app)/components/dashboardPreferences";
 
-import { Modal } from "app/(app)/components/Modal";
+import { BaseModal } from "app/(app)/components/ui/Modal";
 import { cn } from "app/(app)/lib/cn";
 
 import type {
@@ -80,6 +81,8 @@ export function CustomizeDashboardModal({
     [defaultEnabledCards, allCardIds],
   );
 
+  const [section, setSection] = useState<"kpis" | "cards">("kpis");
+
   const [mvp, setMvp] =
     useState<DashboardKpiId[]>(defaultMvp);
 
@@ -89,6 +92,7 @@ export function CustomizeDashboardModal({
   useEffect(() => {
     if (!open) return;
 
+    setSection("kpis");
     const savedMvp =
       loadJson<DashboardKpiId[]>(DASHBOARD_MVP_KEY);
 
@@ -121,28 +125,6 @@ export function CustomizeDashboardModal({
     defaultMvp,
     defaultEnabled9,
   ]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener(
-        "keydown",
-        handleKeyDown,
-      );
-    };
-  }, [open, onClose]);
-
-  const enabledCount = enabled.length;
-  const mvpComplete = mvp.length >= 5;
 
   const toggleMvp = (id: DashboardKpiId) => {
     setMvp((previous) => {
@@ -203,251 +185,144 @@ export function CustomizeDashboardModal({
     onClose();
   };
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
-    <Modal
-      open={open}
+  const pickingKpis = section === "kpis";
+  const selectedCount = pickingKpis ? mvp.length : enabled.length;
+  const selectionLimit = pickingKpis ? 5 : 9;
+
+  return createPortal(
+    <BaseModal
       onClose={onClose}
       title="Customize Dashboard"
-      variant="solid"
+      subtitle="Choose what appears on your dashboard."
       size="lg"
-    >
-      <div className="px-6 pb-6 pt-1">
-        <p className="mb-6 text-sm text-slate-500">
-          Pin what matters most, then decide which cards
-          live on your dashboard.
-        </p>
-
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          {/* LEFT: KPI / MVP selection */}
-          <section className="flex flex-col gap-5 rounded-2xl bg-slate-50 p-6">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-4">
-                <h3 className="text-[17px] font-bold text-blue-700">
-                  Select your 5 MVP
-                </h3>
-
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="flex gap-1"
-                    aria-label="MVP selection progress"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={5}
-                    aria-valuenow={mvp.length}
-                  >
-                    {Array.from({ length: 5 }).map(
-                      (_, index) => (
-                        <span
-                          key={`mvp-seg-${index}`}
-                          className={cn(
-                            "h-1.5 w-5 rounded-full transition-colors",
-                            index < mvp.length
-                              ? "bg-blue-700"
-                              : "bg-slate-300",
-                          )}
-                        />
-                      ),
-                    )}
-                  </div>
-
-                  <span className="min-w-[28px] text-right text-[13px] font-bold text-slate-900">
-                    {mvp.length}/5
-                  </span>
-                </div>
-              </div>
-
-              <p className="text-[13px] text-slate-500">
-                Choose the 5 KPIs you want to monitor at a
-                glance.
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              {kpis.map((kpi) => {
-                const selected = mvp.includes(kpi.id);
-
-                const disabled =
-                  !selected && mvp.length >= 5;
-
-                return (
-                  <button
-                    type="button"
-                    key={kpi.id}
-                    onClick={() => toggleMvp(kpi.id)}
-                    disabled={disabled}
-                    aria-pressed={selected}
-                    className={cn(
-                      "flex w-full items-center gap-3.5 rounded-2xl border-[1.5px] px-3 py-2.5 text-left transition",
-                      FOCUS_RING,
-                      selected
-                      ? " bg-white shadow-sm"
-                      : "border-slate-300 bg-transparent hover:bg-white",
-                      disabled &&
-                        "cursor-not-allowed opacity-55 hover:bg-transparent",
-                    )}
-                  >
-                    <span
-                     className={cn(
-                     "flex h-10 w-10 shrink-0 items-center justify-center",
-                     selected ? "text-slate-700" : "text-slate-500",
-                     )}
-                      >
-                    <KpiIcon id={String(kpi.id)} />
-                  </span>
-
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[15px] font-normal leading-5 text-black/70">
-                      {kpi.title}
-                      </span>
-
-                      <span className="block text-[13px] leading-[18px] text-slate-500">
-                        {kpi.subtitle}
-                      </span>
-                    </span>
-
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors",
-                        selected
-                          ? "bg-blue-700"
-                          : "border-[1.5px] border-slate-400",
-                      )}
-                    >
-                      {selected && <CheckIcon />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              className={cn(
-                "inline-flex items-center gap-2 self-start rounded-full px-4 py-2 text-sm font-semibold",
-                mvpComplete
-                  ? "bg-emerald-100 text-emerald-800"
-                  : "border border-slate-200 bg-white text-slate-500",
-              )}
-            >
-              {mvpComplete && <CheckIcon size={16} />}
-              {mvpComplete
-                ? "MVP complete"
-                : `${5 - mvp.length} more to pick`}
-            </div>
-          </section>
-
-          {/* RIGHT: dashboard card selection */}
-          <section className="flex flex-col gap-5 rounded-2xl border-[1.5px] border-slate-200 bg-white p-6">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-4">
-                <h3 className="text-[17px] font-bold text-blue-700">
-                  Choose your 9 cards
-                </h3>
-
-                <span className="rounded-full bg-blue-50 px-3 py-1 text-[13px] font-semibold text-blue-700">
-                  {enabledCount}/9 selected
-                </span>
-              </div>
-
-              <p className="text-[13px] text-slate-500">
-                You can change this anytime.
-              </p>
-            </div>
-
-            <div className="flex flex-col">
-              {cards.map((card) => {
-                const selected = enabled.includes(card.id);
-
-                const disabled =
-                  !selected && enabled.length >= 9;
-
-                return (
-                  <div
-                    key={card.id}
-                    className={cn(
-                      "flex h-[52px] items-center justify-between gap-4 border-b border-slate-100 last:border-b-0",
-                      disabled && "opacity-50",
-                    )}
-                  >
-                    <span className="min-w-0 text-[15px] font-normal text-black/70">
-                      {card.title}
-                    </span>
-
-                    <Toggle
-                      checked={selected}
-                      disabled={disabled}
-                      label={card.title}
-                      onChange={() => toggleEnabled(card.id)}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </div>
-
-        <div className="mt-6 flex items-center justify-end gap-3">
+      footer={
+        <div className="flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={reset}
             className={cn(
-              "h-12 rounded-[14px] border-[1.5px] border-slate-200 bg-white px-6 text-[15px] font-semibold text-slate-900 transition hover:bg-slate-50",
+              "rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50",
               FOCUS_RING,
             )}
           >
             Reset
           </button>
-
           <button
             type="button"
             onClick={done}
             className={cn(
-              "h-12 rounded-[14px] bg-blue-700 px-9 text-[15px] font-bold text-white shadow-lg shadow-blue-700/30 transition hover:bg-blue-800",
+              "rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:brightness-95",
               FOCUS_RING,
             )}
           >
             Done
           </button>
         </div>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1" role="group" aria-label="Dashboard sections">
+          {(["kpis", "cards"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={section === value}
+              onClick={() => setSection(value)}
+              className={cn(
+                "rounded-lg border px-3 py-2 text-sm font-medium transition-colors",
+                FOCUS_RING,
+                section === value
+                  ? "border-indigo-200 bg-white text-indigo-700"
+                  : "border-transparent text-slate-600 hover:bg-white/70",
+              )}
+            >
+              {value === "kpis" ? "Pinned KPIs" : "Dashboard cards"}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm text-slate-600">
+          <p>{pickingKpis ? "Choose 5 KPIs to pin at the top." : "Choose the cards to show below your KPIs."}</p>
+          <span aria-live="polite" className="shrink-0 tabular-nums">
+            {selectedCount}/{selectionLimit} selected
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+          {pickingKpis
+            ? kpis.map((kpi) => {
+                const selected = mvp.includes(kpi.id);
+                return (
+                  <PickerOption
+                    key={kpi.id}
+                    title={kpi.title}
+                    description={kpi.subtitle}
+                    icon={<KpiIcon id={kpi.id} />}
+                    selected={selected}
+                    disabled={!selected && mvp.length >= 5}
+                    onClick={() => toggleMvp(kpi.id)}
+                  />
+                );
+              })
+            : cards.map((card) => {
+                const selected = enabled.includes(card.id);
+                return (
+                  <PickerOption
+                    key={card.id}
+                    title={card.title}
+                    selected={selected}
+                    disabled={!selected && enabled.length >= 9}
+                    onClick={() => toggleEnabled(card.id)}
+                  />
+                );
+              })}
+        </div>
       </div>
-    </Modal>
+    </BaseModal>,
+    document.body,
   );
 }
 
-function Toggle({
-  checked,
+function PickerOption({
+  title,
+  description,
+  icon,
+  selected,
   disabled,
-  label,
-  onChange,
+  onClick,
 }: {
-  checked: boolean;
-  disabled?: boolean;
-  label: string;
-  onChange: () => void;
+  title: string;
+  description?: string;
+  icon?: ReactNode;
+  selected: boolean;
+  disabled: boolean;
+  onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={onChange}
+      aria-pressed={selected}
       disabled={disabled}
+      onClick={onClick}
       className={cn(
-        "relative inline-flex h-[26px] w-[46px] shrink-0 items-center rounded-full p-0.5 transition-colors",
+        "flex min-h-12 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors",
         FOCUS_RING,
-        checked ? "bg-blue-700" : "bg-slate-400",
-        disabled && "cursor-not-allowed",
+        selected
+          ? "border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100/70"
+          : "border-slate-200 bg-white text-slate-800 enabled:hover:bg-slate-50",
+        disabled && "cursor-not-allowed text-slate-500",
       )}
     >
-      <span
-        className={cn(
-          "inline-block h-[22px] w-[22px] rounded-full bg-white shadow transition-transform",
-          checked ? "translate-x-5" : "translate-x-0",
-        )}
-      />
+      {icon && <span className="shrink-0">{icon}</span>}
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{title}</span>
+        {description && <span className="block text-xs leading-4 text-slate-500">{description}</span>}
+      </span>
+      <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">
+        {selected && <span className="grid size-5 place-items-center rounded-full bg-indigo-600"><CheckIcon /></span>}
+      </span>
     </button>
   );
 }

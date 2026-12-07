@@ -94,7 +94,9 @@ function Toggle({
 
 function LogoMark({ integration }: { integration: Integration }) {
   return (
-    <div className="grid h-12 w-12 place-items-center rounded-xl border border-zinc-200 bg-white shadow-sm">
+    <div
+      className={`grid h-12 w-12 place-items-center rounded-xl border border-zinc-200 bg-white shadow-sm ${integration.connected ? "[&>svg]:text-[#4f46e5]" : ""}`}
+    >
       <ConnectorLogo connectorId={integration.key} label={integration.name} decorative size={24} />
     </div>
   );
@@ -158,7 +160,7 @@ function IntegrationCard({
           <LogoMark integration={integration} />
         </div>
         <div className="min-w-0">
-          <div className="break-words text-lg font-semibold text-zinc-900">
+          <div className={`break-words text-lg font-semibold ${integration.connected ? "text-[#6366f1]" : "text-zinc-900"}`}>
             {integration.name}
           </div>
           {integration.connected && (
@@ -167,17 +169,19 @@ function IntegrationCard({
         </div>
       </div>
 
-      <div className="mt-3 text-right text-[11px] text-zinc-500">
-        {t.lastUpdate} {integration.lastUpdate ?? ""}
-      </div>
+      {integration.lastUpdate && (
+        <div className="mt-2 text-right text-[11px] text-zinc-500">
+          {t.lastUpdate} {integration.lastUpdate}
+        </div>
+      )}
 
-      <div className="mt-6">
-        <div className="text-xl font-semibold text-indigo-700">
+      <div className="mt-4">
+        <div className="text-base font-semibold text-slate-700">
           {integration.primaryLabel}
         </div>
 
         {integration.secondaryLabel && integration.secondaryValue && (
-          <div className="mt-4">
+          <div className="mt-2">
             <IntegrationIdentifier
               key={integration.secondaryValue}
               label={integration.secondaryLabel}
@@ -187,9 +191,9 @@ function IntegrationCard({
         )}
       </div>
 
-      <footer className="mt-auto flex flex-col gap-3 pt-7">
+      <footer className="mt-auto flex flex-col gap-2 pt-4">
         {integration.connected && (
-          <div className="text-right text-xs text-zinc-500">
+          <div className="text-left text-xs text-zinc-500">
             {t.createdOn}{" "}
             {integration.createdOn ? (
               <time dateTime={integration.createdOn}>
@@ -756,7 +760,7 @@ export default function IntegrationsClient({ dictionary }: Props) {
       </section>
 
       <section className="mt-7">
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-6 lg:auto-rows-fr lg:grid-cols-3">
           {integrations.map((integration) => (
             <IntegrationCard
               key={integration.key}

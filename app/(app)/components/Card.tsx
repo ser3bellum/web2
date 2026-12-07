@@ -4,6 +4,7 @@ import { ConnectorLogo, hasConnectorLogo } from "./ConnectorLogo";
 
 type SourceBadge = {
   label: string;
+  connected?: boolean;
   variant?: "default" | "success" | "warning" | "danger";
 };
 
@@ -14,6 +15,7 @@ type CardProps = React.HTMLAttributes<HTMLDivElement> & {
   rightSlot?: React.ReactNode;
   sources?: SourceBadge[];
   updatedLabel?: string;
+  hasConnectedSource?: boolean;
 };
 
 export function Card({
@@ -23,6 +25,7 @@ export function Card({
   rightSlot,
   sources,
   updatedLabel,
+  hasConnectedSource = sources?.some((source) => source.connected),
   className = "",
   children,
   ...props
@@ -42,16 +45,25 @@ export function Card({
         <header className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             {title && (
-              <h3 className="text-lg leading-6 text-slate-900">{title}</h3>
+              <h3
+                className={`text-lg leading-6 ${hasConnectedSource ? "text-[#4f46e5]" : "text-slate-900"}`}
+              >
+                {title}
+              </h3>
             )}
 
             {sources && sources.length > 0 && (
               <div className="mt-3 mb-2 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-slate-400">Source</span>
+                <span className="sr-only">Source</span>
 
-                {sources.map(({ label }) =>
+                {sources.map(({ label, connected }) =>
                   hasConnectorLogo(label) ? (
-                    <ConnectorLogo key={label} label={label} />
+                    <span
+                      key={label}
+                      className={connected ? "inline-flex shrink-0 [&>svg]:text-[#4f46e5]" : "inline-flex shrink-0"}
+                    >
+                      <ConnectorLogo label={label} />
+                    </span>
                   ) : (
                     <span key={label} className="text-xs font-medium text-slate-700">
                       {label}
@@ -71,7 +83,7 @@ export function Card({
           {(updatedLabel || rightSlot) ? (
             <div className="flex shrink-0 items-start gap-3">
               {updatedLabel ? (
-                <span className="mr-8 whitespace-nowrap pt-1 text-right text-[10px] font-small italic text-emerald-500">
+                <span className="mr-8 whitespace-nowrap pt-1 text-right text-[10px] font-normal text-slate-500">
                   {updatedLabel}
                 </span>
               ) : null}

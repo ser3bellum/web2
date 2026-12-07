@@ -31,20 +31,10 @@ type ConnectorItem = {
 	connected: boolean;
 };
 
-/**
- * Glass system
- * - Hover is more obvious
- * - Active uses brand blue as accent (not full fill)
- */
-const glassBase =
-	"w-full rounded-xl px-3 py-2.5 flex items-center gap-3 " +
-	"bg-[linear-gradient(180deg,#ffffff2b_0%,#fafafa63_20%)] " +
-	"border border-slate-900/[0.08] " +
-	"shadow-[inset_0_1px_0_rgba(255,255,255,1),inset_0_0_10px_rgba(255,255,255,0.9),0_1px_2px_rgba(15,23,42,0.04),0_6px_16px_-8px_rgba(15,23,42,0.12)] " +
-	"transition-[background-color,border-color,box-shadow] duration-150";
-
-const glassHover = "hover:bg-white/22 hover:border-white/45 hover:shadow-md";
-const glassActive = "bg-white/18 border-blue-400/35 ring-1 ring-blue-500/20";
+const navRowClass =
+  "flex w-full items-center gap-3 rounded-lg border border-slate-900/[0.08] bg-white/35 px-3 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] transition-colors";
+const navHoverClass = "hover:border-slate-900/15 hover:bg-white/65";
+const navActiveClass = "border-indigo-300/70 bg-indigo-50/75";
 
 type SidebarProps = {
 	companyName: string;
@@ -500,8 +490,12 @@ const handleRefresh = async () => {
 
 				<ConnectorDot status={connector.status} />
 
-				<ConnectorLogo connectorId={connector.id} label={connector.label} decorative />
-				<span className="truncate">{connector.label}</span>
+				<span className={cn("inline-flex shrink-0", connector.connected && "[&>svg]:text-[#4f46e5]")}>
+					<ConnectorLogo connectorId={connector.id} label={connector.label} decorative />
+				</span>
+				<span className={cn("truncate", connector.connected && "text-[#6366f1]")}>
+					{connector.label}
+				</span>
 			</button>
 		))}
 	</div>
@@ -644,14 +638,13 @@ const handleRefresh = async () => {
 			onClick={onToggle}
 			aria-expanded={open}
 			aria-controls={controls}
-			className={cn(glassBase, glassHover, open && glassActive)}
+			className={cn(navRowClass, navHoverClass, open && navActiveClass)}
 		>
 			<span className="inline-flex items-center gap-2 text-sm text-slate-700/70">
 				<span
 					className={cn(
-						"inline-flex h-8 w-8 items-center justify-center rounded-lg",
-						"bg-white/10 border border-white/20",
-						open && "border-blue-400/40 text-blue-700",
+						"inline-flex h-8 w-8 shrink-0 items-center justify-center",
+						open && "text-indigo-700",
 					)}
 				>
 					{icon}
@@ -711,13 +704,13 @@ function ActionRow({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        glassBase,
-        glassHover,
+        navRowClass,
+        navHoverClass,
         "text-left text-sm font-normal text-slate-700/70",
         disabled && "cursor-not-allowed opacity-60"
       )}
     >
-      <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 border border-white/20">
+      <span className="inline-flex h-8 w-8 items-center justify-center shrink-0">
         {icon}
       </span>
 
@@ -732,17 +725,16 @@ function NavRow({ item, active }: { item: NavItem; active: boolean }) {
 			<Link
 				href={item.href}
 				className={cn(
-					glassBase,
-					glassHover,
-					active && glassActive,
+					navRowClass,
+					navHoverClass,
+					active && navActiveClass,
 					active ? "text-zinc-900" : "text-zinc-700/90",
 				)}
 			>
 				<span
 					className={cn(
-						"inline-flex h-8 w-8 items-center justify-center rounded-lg",
-						"bg-white/10 border border-white/20",
-						active && "border-blue-400/40 text-blue-700",
+						"inline-flex h-8 w-8 shrink-0 items-center justify-center",
+						active && "text-indigo-700",
 					)}
 				>
 					{item.icon}
