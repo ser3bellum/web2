@@ -156,7 +156,10 @@ export function TopBar({
 	const [summaryNotification, setSummaryNotification] =
 	useState<NotificationItem | null>(null);
 
-	const [notificationsSeen, setNotificationsSeen] = useState(false);
+	const [seenSummary, setSeenSummary] = useState<{ key: string; id: string | null } | null>(null);
+	const summaryStorageKey = workspaceId
+		? `sb.notifications.summary.${encodeURIComponent(workspaceId)}.${encodeURIComponent(userEmail ?? "")}`
+		: null;
 
 	// single source of truth for URL sync + preset matching
 	const [range, setRange] = useState<UiDateRange>(initialRange);
@@ -271,89 +274,86 @@ export function TopBar({
     unsubscribe();
   };
 }, [mailOpen]);
-	useEffect(() => {
-  let cancelled = false;
+  useEffect(() => {
+    setSummaryNotification(null);
+  }, [workspaceId]);
 
-  async function loadSummaryNotification() {
+  useEffect(() => {
+    if (!summaryStorageKey) return;
+
+    let id: string | null = null;
+    try {
+      id = localStorage.getItem(summaryStorageKey);
+    } catch {
+      // Read state still works for the current session.
+    }
+    setSeenSummary({ key: summaryStorageKey, id });
+  }, [summaryStorageKey]);
+
+  useEffect(() => {
     if (!workspaceId) return;
 
-    try {
-      const res = await fetch(
-        `/api/dashboard/latest-summary?workspaceId=${encodeURIComponent(
-          workspaceId,
-        )}`,
-        {
-          cache: "no-store",
-        },
-      );
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(
-          data?.error || "Failed to load latest summary",
+    const reportWorkspaceId = workspaceId;
+    const controller = new AbortController();
+    async function loadSummaryNotification() {
+      try {
+        const res = await fetch(
+          `/api/dashboard/latest-summary?workspaceId=${encodeURIComponent(reportWorkspaceId)}`,
+          { cache: "no-store", signal: controller.signal },
         );
-      }
+        if (!res.ok) throw new Error(`Latest summary request failed (${res.status})`);
 
-      if (!cancelled && data.report) {
+        const { report } = await res.json();
+        if (controller.signal.aborted) return;
+        if (typeof report?.reportId !== "string" || typeof report?.headline !== "string") {
+          setSummaryNotification(null);
+          return;
+        }
+
+        const timestamp = report.generatedAt ?? report.createdAtIso ?? report.period?.to;
+        const date = typeof timestamp === "string" ? new Date(timestamp) : null;
         setSummaryNotification({
-          id: data.report.reportId,
+          id: report.reportId,
+          workspaceId: reportWorkspaceId,
           kind: "summary",
-          title: data.report.headline,
-          description:
-            data.report.bullets?.[0] ??
-            "Your daily operational summary is ready to review.",
-          timeLabel: "Today",
-          unread: true,
+          title: report.headline,
+          description: typeof report.summary === "string" && report.summary.trim()
+            ? report.summary
+            : "Your daily operational summary is ready to review.",
+          timeLabel: date && Number.isFinite(date.getTime())
+            ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(date)
+            : "",
         });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error("SUMMARY_NOTIFICATION_FETCH_FAILED", error);
+        }
       }
-    } catch (error) {
-      if (!cancelled) {
-        console.error("SUMMARY_NOTIFICATION_FETCH_FAILED", error);
-      }
+    }
+
+    void loadSummaryNotification();
+    return () => controller.abort();
+  }, [workspaceId, notifOpen]);
+
+  const notifications = summaryNotification && summaryNotification.workspaceId === workspaceId
+    ? [{
+        ...summaryNotification,
+        unread: seenSummary !== null && seenSummary.key === summaryStorageKey && seenSummary.id !== summaryNotification.id,
+      }]
+    : [];
+
+  function markSummaryRead(id: string) {
+    if (!summaryStorageKey) return;
+    setSeenSummary({ key: summaryStorageKey, id });
+    try {
+      localStorage.setItem(summaryStorageKey, id);
+    } catch {
+      // Keep the in-memory read state if browser storage is unavailable.
     }
   }
 
-  void loadSummaryNotification();
-
-  return () => {
-    cancelled = true;
-  };
-}, [workspaceId]);
-
-	const notifications: NotificationItem[] = [
-	...(summaryNotification ? [summaryNotification] : []),
-	
-	{
-		id: "notif-2",
-		kind: "analytics",
-		title: "Traffic spike detected",
-		description: "Google Analytics • Sessions increased by 18%.",
-		timeLabel: "20 min ago",
-		unread: true,
-	},
-	{
-		id: "notif-3",
-		kind: "alert",
-		title: "Downtime detected",
-		description: "Your website was unreachable for 3 minutes.",
-		timeLabel: "2h ago",
-		unread: false,
-	},
-	{
-		id: "notif-4",
-		kind: "system",
-		title: "CPU usage high",
-		description: "Server load stayed above 80% for 15 minutes.",
-		timeLabel: "Yesterday",
-		unread: false,
-	},
-];
-
-const mailCount = messages.filter((item) => item.unread).length;
-	const notifCount = notificationsSeen
-	? 0
-	: notifications.filter((item) => item.unread).length;
+  const mailCount = messages.filter((item) => item.unread).length;
+  const notifCount = notifications.filter((item) => item.unread).length;
 
 	// Sync URL when range changes
 	useEffect(() => {
@@ -414,7 +414,7 @@ const mailCount = messages.filter((item) => item.unread).length;
 						<img
 							src="/brand/ser3bellum-logo-final.svg"
 							alt="Ser3bellum"
-							className="h-9 w-30 max-w-full object-contain object-left md:h-12 md:w-46 md:object-center"
+							className="h-10 w-32 max-w-full object-contain object-left md:h-14 md:w-48 md:object-center"
 						/>
 					</div>
 
@@ -589,13 +589,9 @@ const mailCount = messages.filter((item) => item.unread).length;
 
 						<IconButton
 						label={t.notifications}
-						count={notifCount}
-						showCheck
-						onClick={() => {
-						setNotificationsSeen(true);
-						setNotifOpen(true);
-							}}
-						>
+            count={notifCount}
+            onClick={() => setNotifOpen(true)}
+          >
 						<BellIcon />
 						</IconButton>
 
@@ -675,6 +671,7 @@ const mailCount = messages.filter((item) => item.unread).length;
 			<NotificationModal
 			onClose={() => setNotifOpen(false)}
 			notifications={notifications}
+			onRead={markSummaryRead}
 			closeLabel={t.close}
 			/>
 			)}
@@ -905,6 +902,7 @@ function MailIcon() {
 
 type NotificationItem = {
 	id: string;
+	workspaceId: string;
 	kind: "summary" | "analytics" | "alert" | "system" | "integration";
 	title: string;
 	description: string;
@@ -916,11 +914,13 @@ type NotificationItem = {
 
 function NotificationModal({
 	onClose,
+	onRead,
 	notifications,
 	closeLabel,
 }: {
 	onClose: () => void;
 	notifications: NotificationItem[];
+	onRead: (id: string) => void;
 	closeLabel: string;
 }) {
 	useEffect(() => {
@@ -934,7 +934,7 @@ function NotificationModal({
 	return (
 		<BaseModal
 			title="Notifications"
-			subtitle="Recent alerts, summaries, and product insights from Ser3bellum."
+			subtitle="Your latest Ser3bellum business summary."
 			onClose={onClose}
 			size="lg"
 			footer={
@@ -955,7 +955,7 @@ function NotificationModal({
 								Activity feed
 							</div>
 							<div className="mt-1 text-sm text-slate-600">
-								Track alerts, analytics changes, and generated summaries in one place.
+								Review your generated business summary.
 							</div>
 						</div>
 
@@ -971,7 +971,7 @@ function NotificationModal({
 							Recent notifications
 						</div>
 						<div className="text-xs text-slate-500">
-							Latest product activity
+							Latest daily report
 						</div>
 					</div>
 
@@ -1006,9 +1006,16 @@ function NotificationModal({
 													{item.kind}
 												</span>
 
-												<div className="font-medium text-slate-900">
-													{item.title}
-												</div>
+												<Link
+                                                      href="/history"
+                                                      onClick={() => {
+                                                        onRead(item.id);
+                                                        onClose();
+                                                      }}
+                                                      className="font-medium text-slate-900 hover:underline"
+                                                    >
+                                                      {item.title}
+                                                    </Link>
 
 												{item.unread && (
 													<span className="inline-block h-2 w-2 rounded-full bg-blue-500" />
@@ -1029,7 +1036,7 @@ function NotificationModal({
 						</ul>
 					) : (
 						<div className="mt-2 rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-600">
-							No notifications yet. Ser3bellum alerts and summaries will appear here.
+							No summary notifications yet.
 						</div>
 					)}
 				</div>

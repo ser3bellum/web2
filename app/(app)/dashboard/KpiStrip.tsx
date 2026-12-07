@@ -13,7 +13,8 @@ import { BookingActivityChart } from "app/(app)/components/BookingActivityChart"
 import type { DashboardKpi } from "@/types/dashboard";
 import transitionStyles from "app/(app)/dashboard/kpiAnalyticsTransition.module.css";
 import { AnalyticsLoader } from "@/app/(app)/components/AnalyticsLoader";
-function toneClass(tone?: "up" | "down" | "neutral") {
+function toneClass(tone?: "up" | "down" | "neutral", value?: string) {
+  if (value && /^[+−-]?0(?:[.,]0+)?\s*%$/.test(value.trim())) return "text-slate-500";
   if (tone === "down") return "text-red-600";
   if (tone === "up") return "text-emerald-600";
   return "text-neutral-500";
@@ -289,14 +290,74 @@ function CrmSalesTargetsPanel({
 
 
 
+function KpiLoadingSkeleton() {
+  return (
+    <div className="relative min-h-[460px]">
+      {/* Faded skeleton cards */}
+      <div className="opacity-30" aria-hidden="true">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+            >
+              <div className="h-3 w-20 rounded bg-slate-200/60" />
+              <div className="mt-3 h-7 w-16 rounded bg-slate-200/50" />
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[0.8fr_1.2fr]">
+          <div className="min-h-[300px] rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="h-4 w-32 rounded bg-slate-100" />
+
+            <div className="mt-6 space-y-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-10 rounded-xl bg-slate-50"
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-4">
+            {[0, 1].map((i) => (
+              <div
+                key={i}
+                className="rounded-2xl border border-slate-200 bg-white p-4"
+              >
+                <div className="h-4 w-36 rounded bg-slate-100" />
+
+                <div className="mt-5 space-y-4">
+                  <div className="h-3 w-full rounded bg-slate-100" />
+                  <div className="h-3 w-4/5 rounded bg-slate-100" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Text and dots retain full opacity */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <AnalyticsLoader tone="muted" />
+      </div>
+    </div>
+  );
+}
+
 export function KpiStrip({
   kpis,
   labels,
+  connectedKpiIds,
 }: {
   kpis: DashboardKpi[];
   labels: KpiLabels;
+  connectedKpiIds?: ReadonlySet<string>;
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [showKpiIntro, setShowKpiIntro] = useState(false);
   const [analyticsData, setAnalyticsData] =
     useState<AnalyticsModalPayload | null>(null);
   const [showAnalyticsSkeleton, setShowAnalyticsSkeleton] = useState(true);
@@ -393,7 +454,24 @@ useEffect(() => {
     };
   }, [activeId]);
 
+  useEffect(() => {
+    if (!activeId || !showKpiIntro) return;
+
+    const timer = window.setTimeout(() => setShowKpiIntro(false), 450);
+    return () => window.clearTimeout(timer);
+  }, [activeId, showKpiIntro]);
+
+  function handleOpen(kpi: DashboardKpi) {
+    setShowKpiIntro(
+      kpi.id !== "kpi-analytics" &&
+      !kpi.isPlaceholder &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    );
+    setActiveId(kpi.id);
+  }
+
   function handleClose() {
+    setShowKpiIntro(false);
     setShowAnalyticsSkeleton(true);
     setActiveId(null);
     setAnalyticsData(null);
@@ -406,7 +484,7 @@ useEffect(() => {
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {kpis.map((kpi) => {
           const isActive = kpi.id === activeId;
-          const tone = toneClass(kpi.delta?.tone);
+          const tone = toneClass(kpi.delta?.tone, kpi.delta?.value);
 
           const localized = labels.items[kpi.id as keyof KpiLabels["items"]];
           const title = localized?.title ?? kpi.title;
@@ -416,13 +494,14 @@ useEffect(() => {
             <button
               key={kpi.id}
               type="button"
-              onClick={() => setActiveId(kpi.id)}
+              onClick={() => handleOpen(kpi)}
               className="text-left"
             >
               <Card
                 title={title}
                 subtitle={subtitle}
                 subtitleVariant="kpi"
+                hasConnectedSource={connectedKpiIds?.has(kpi.id)}
                 className={[
                   "min-h-[88px]",
                   "cursor-pointer select-none",
@@ -477,6 +556,17 @@ useEffect(() => {
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
               No data yet.
             </div>
+          ) : showKpiIntro ? (
+            <div className="grid gap-4">
+              <p className="text-sm text-slate-600">
+                {labels.modal.detailsDescription}
+              </p>
+              <div className={transitionStyles.layers}>
+                <div className={transitionStyles.layer}>
+                  <KpiLoadingSkeleton />
+                </div>
+              </div>
+            </div>
           ) : activeKpi.id === "kpi-analytics" ? (
             <div className="grid gap-4">
               <p className="text-sm text-slate-600">
@@ -498,58 +588,7 @@ useEffect(() => {
                       }`}
                       aria-hidden={Boolean(analyticsData && !analyticsLoading)}
                     >
-  <div className="relative min-h-[460px]">
-  {/* Faded skeleton cards */}
-  <div className="opacity-30" aria-hidden="true">
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <div
-          key={i}
-          className="rounded-xl border border-slate-200 bg-slate-50 p-4"
-        >
-          <div className="h-3 w-20 rounded bg-slate-200/60" />
-          <div className="mt-3 h-7 w-16 rounded bg-slate-200/50" />
-        </div>
-      ))}
-    </div>
-
-    <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-[0.8fr_1.2fr]">
-      <div className="min-h-[300px] rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="h-4 w-32 rounded bg-slate-100" />
-
-        <div className="mt-6 space-y-3">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-10 rounded-xl bg-slate-50"
-            />
-          ))}
-        </div>
-      </div>
-
-      <div className="grid gap-4">
-        {[0, 1].map((i) => (
-          <div
-            key={i}
-            className="rounded-2xl border border-slate-200 bg-white p-4"
-          >
-            <div className="h-4 w-36 rounded bg-slate-100" />
-
-            <div className="mt-5 space-y-4">
-              <div className="h-3 w-full rounded bg-slate-100" />
-              <div className="h-3 w-4/5 rounded bg-slate-100" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  </div>
-
-  {/* Text and dots retain full opacity */}
-  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-    <AnalyticsLoader tone="muted" />
-  </div>
-</div>
+                      <KpiLoadingSkeleton />
                     </div>
                   )}
                   {analyticsData && !analyticsLoading && (
@@ -735,7 +774,7 @@ useEffect(() => {
                   <div
                     className={[
                       "mt-1 text-2xl font-semibold",
-                      toneClass(activeKpi.delta?.tone),
+                      toneClass(activeKpi.delta?.tone, activeKpi.delta?.value),
                     ].join(" ")}
                   >
                     {activeKpi.delta?.value ?? "—"}
@@ -2147,7 +2186,7 @@ useEffect(() => {
                   <div
                     className={[
                       "text-2xl font-semibold",
-                      toneClass(activeKpi.delta?.tone),
+                      toneClass(activeKpi.delta?.tone, activeKpi.delta?.value),
                     ].join(" ")}
                   >
                     {activeKpi.delta?.value ?? "—"}

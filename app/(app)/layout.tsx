@@ -81,6 +81,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <div className="relative flex h-dvh min-w-0 flex-col overflow-hidden [--app-header-height:65px] md:[--app-header-height:73px] [&>.sb-topbar]:absolute [&>.sb-topbar]:inset-x-0">
       <TopBar
         companyName={company?.name ?? user?.companyName ?? "Ser3bellum"}
+        workspaceId={company?.id ?? null}
         userName={user?.name ?? ""}
         userEmail={user?.email ?? ""}
         avatarUrl={user?.avatarUrl ?? null}
