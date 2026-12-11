@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-
 export async function GET() {
+  const resendApiKey = process.env.RESEND_API_KEY;
+  if (!resendApiKey) {
+    return NextResponse.json({ success: false, error: "Email service is not configured" }, { status: 503 });
+  }
+
   try {
+    const resend = new Resend(resendApiKey);
     const result = await resend.emails.send({
       from:
         process.env.SUPPORT_FROM_EMAIL ??

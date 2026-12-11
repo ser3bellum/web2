@@ -3,14 +3,6 @@ import { FieldValue } from "firebase-admin/firestore";
 import { Resend } from "resend";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 
-const resendApiKey = process.env.RESEND_API_KEY;
-
-if (!resendApiKey) {
-  throw new Error("Missing RESEND_API_KEY");
-}
-
-const resend = new Resend(resendApiKey);
-
 function escapeHtml(value: string) {
   return value
     .replaceAll("&", "&amp;")
@@ -55,6 +47,10 @@ export async function POST(request: Request) {
     });
 
     try {
+      const resendApiKey = process.env.RESEND_API_KEY;
+      if (!resendApiKey) throw new Error("Missing RESEND_API_KEY");
+
+      const resend = new Resend(resendApiKey);
       await resend.emails.send({
         from:
           process.env.SUPPORT_FROM_EMAIL ??

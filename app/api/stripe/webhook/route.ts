@@ -5,8 +5,6 @@ import admin from "@/lib/firebase/admin";
 
 export const runtime = "nodejs";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
-
 function getDb() {
   const app = admin.app();
   return getFirestore(app, "ser3bellum");
@@ -83,13 +81,20 @@ export async function POST(request: Request) {
     );
   }
 
+  const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!stripeSecretKey || !webhookSecret) {
+    return NextResponse.json({ error: "Stripe webhook is not configured" }, { status: 503 });
+  }
+
+  const stripe = new Stripe(stripeSecretKey);
   let event: Stripe.Event;
 
   try {
     event = stripe.webhooks.constructEvent(
       body,
       signature,
-      process.env.STRIPE_WEBHOOK_SECRET!,
+      webhookSecret,
     );
   } catch (error) {
     console.error("[stripe/webhook] Invalid signature", error);

@@ -10,8 +10,6 @@ import { hasShopifyInstallationCookie, SHOPIFY_INSTALLATION_COOKIE } from "@/lib
 
 export const runtime = "nodejs";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
-
 export async function POST() {
   try {
     const cookieStore = await cookies();
@@ -44,6 +42,12 @@ export async function POST() {
       );
     }
 
+    const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
+    if (!stripeSecretKey) {
+      return NextResponse.json({ error: "Stripe billing is not configured" }, { status: 503 });
+    }
+
+    const stripe = new Stripe(stripeSecretKey);
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
     const portalSession = await stripe.billingPortal.sessions.create({
