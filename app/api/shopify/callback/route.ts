@@ -1,13 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
+import { getShopifyOAuthConfig } from "@/lib/integrations/shopify/oauthConfig";
 import { adminDb } from "@/lib/firebase/admin";
 import { SHOPIFY_INSTALLATION_COOKIE } from "@/lib/integrations/shopify/appPricing";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const secret = process.env.SHOPIFY_CLIENT_SECRET;
+  const config = getShopifyOAuthConfig();
 
-  if (!secret) {
+  if (!config) {
     return NextResponse.json(
       { error: "Server configuration error" },
       { status: 500 }
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest) {
     .join("&");
 
   const expected = crypto
-    .createHmac("sha256", secret)
+    .createHmac("sha256", config.clientSecret)
     .update(message)
     .digest();
 
@@ -82,8 +83,8 @@ export async function GET(req: NextRequest) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      client_id: "f30786d62e574ac4ad4747b7841ebc4e",
-      client_secret: secret,
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
       code,
     }),
     cache: "no-store",
@@ -147,9 +148,7 @@ if (!tokenData.access_token) {
       expiresAt: new Date(Date.now() + 30 * 60 * 1000),
     });
 
-  const installUrl = new URL(
-    "https://app.ser3bellum.com/shopify/install"
-  );
+  const installUrl = new URL("/shopify/install", config.origin);
 
   installUrl.searchParams.set("shop", shop);
   installUrl.searchParams.set("source", "shopify");
