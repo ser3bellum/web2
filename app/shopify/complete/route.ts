@@ -1,87 +1,130 @@
-import { NextRequest, NextResponse } from "next/server";
-import { adminDb } from "@/lib/firebase/admin";
+import { type NextRequest, NextResponse } from "next/server";
 import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
+import { adminDb } from "@/lib/firebase/admin";
+import {
+	shopifyBillingAccountRef,
+	type ShopifyBillingAccount,
+} from "@/lib/firestore/shopifyBilling";
+import {
+	hasShopifyInstallationCookie,
+	SHOPIFY_INSTALLATION_COOKIE,
+} from "@/lib/integrations/shopify/appPricing";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const session = req.cookies.get("__Host-sb_auth")?.value;
+	const session = req.cookies.get("__Host-sb_auth")?.value;
+	if (!session) return NextResponse.redirect(new URL("/login", req.url));
 
-  if (!session) {
-    return NextResponse.redirect(new URL("/login", req.url));
-  }
+	const installationId = req.cookies.get(SHOPIFY_INSTALLATION_COOKIE)?.value;
+	if (!hasShopifyInstallationCookie(installationId)) {
+		return NextResponse.redirect(new URL("/dashboard", req.url));
+	}
 
-  const installationId = req.cookies.get(
-    "sb_shopify_installation"
-  )?.value;
+	const context = await getUserCompanyContext(session).catch(
+		(error: unknown) => {
+			if (
+				error &&
+				typeof error === "object" &&
+				"code" in error &&
+				typeof error.code === "string" &&
+				error.code.startsWith("auth/")
+			)
+				return null;
+			throw error;
+		},
+	);
+	if (!context) return NextResponse.redirect(new URL("/login", req.url));
+	const { uid, user, company } = context;
+	if (!user || !company || company.ownerUid !== uid) {
+		return NextResponse.json(
+			{ error: "Sign in as the workspace owner to link Shopify." },
+			{ status: 403 },
+		);
+	}
 
-  const response = NextResponse.redirect(
-    new URL("/settings/integrations", req.url)
-  );
+	const pendingRef = adminDb
+		.collection("shopify_pending_installations")
+		.doc(installationId);
+	const accountRef = shopifyBillingAccountRef(company.id);
+	const userRef = adminDb.collection("users").doc(uid);
 
-  response.cookies.set("sb_shopify_installation", "", {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 0,
-  });
+	const outcome = await adminDb.runTransaction(async (transaction) => {
+		const [pendingSnapshot, accountSnapshot, userSnapshot] = await Promise.all([
+			transaction.get(pendingRef),
+			transaction.get(accountRef),
+			transaction.get(userRef),
+		]);
+		const installation = pendingSnapshot.data();
+		const account = accountSnapshot.data() as ShopifyBillingAccount | undefined;
+		if (
+			!installation ||
+			installation.status !== "pending_onboarding" ||
+			!installation.expiresAt ||
+			installation.expiresAt.toMillis() <= Date.now() ||
+			!installation.shopId ||
+			!installation.storeHandle
+		) {
+			return account ? "existing" : "expired";
+		}
 
-  if (
-    !installationId ||
-    !/^[a-f0-9]{64}$/.test(installationId)
-  ) {
-    return response;
-  }
+		const { shopId, shopDomain, storeHandle } = installation;
+		const shopRef = adminDb
+			.collection("shopify_billing_shops")
+			.doc(shopId.split("/").pop());
+		const shop = (await transaction.get(shopRef)).data();
+		if (
+			(shop && shop.workspaceId !== company.id) ||
+			(account && account.shopId !== shopId)
+		) {
+			return "conflict";
+		}
 
-  const { uid, user, company } =
-    await getUserCompanyContext(session);
+		const stripe = userSnapshot.data();
+		const provider =
+			account?.provider ??
+			(stripe?.stripeCustomerId &&
+			stripe?.stripeSubscriptionId &&
+			stripe?.subscriptionStatus === "active"
+				? "stripe"
+				: "shopify");
+		transaction.set(accountRef, { shopId, shopDomain, storeHandle, provider });
+		transaction.set(shopRef, { workspaceId: company.id });
+		transaction.set(
+			adminDb
+				.collection("workspaces")
+				.doc(company.id)
+				.collection("shopify_authorizations")
+				.doc(shopDomain),
+			{
+				shopId,
+				shopDomain,
+				scope: installation.scope ?? "",
+				userId: uid,
+				workspaceId: company.id,
+				status: "authorized",
+				authorizedAt: new Date(),
+			},
+			{ merge: true },
+		);
+		transaction.delete(pendingRef);
+		return provider;
+	});
 
-  if (!user || !company || company.ownerUid !== uid) {
-    return NextResponse.json(
-      { error: "Unauthorized workspace" },
-      { status: 403 }
-    );
-  }
-
-  const pendingRef = adminDb
-    .collection("shopify_pending_installations")
-    .doc(installationId);
-
-  await adminDb.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(pendingRef);
-    const installation = snapshot.data();
-
-    if (
-      !installation ||
-      installation.status !== "pending_onboarding" ||
-      !installation.expiresAt ||
-      installation.expiresAt.toMillis() <= Date.now()
-    ) {
-      return;
-    }
-
-    const installationRef = adminDb
-      .collection("workspaces")
-      .doc(company.id)
-      .collection("shopify_authorizations")
-      .doc(installation.shopDomain);
-
-    transaction.set(
-      installationRef,
-      {
-        shopDomain: installation.shopDomain,
-        scope: installation.scope ?? "",
-        userId: uid,
-        workspaceId: company.id,
-        status: "authorized",
-        authorizedAt: new Date(),
-      },
-      { merge: true }
-    );
-
-    transaction.delete(pendingRef);
-  });
-
-  return response;
+	const destination = {
+		shopify: "/shopify/billing",
+		stripe: "/settings/integrations",
+		existing: "/dashboard",
+		conflict: "/shopify/billing?setup=conflict",
+		expired: "/shopify/billing?setup=expired",
+	}[outcome];
+	const response = NextResponse.redirect(new URL(destination, req.url));
+	response.cookies.set(SHOPIFY_INSTALLATION_COOKIE, "", {
+		httpOnly: true,
+		secure: true,
+		sameSite: "lax",
+		path: "/",
+		maxAge: 0,
+	});
+	return response;
 }

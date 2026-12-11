@@ -4,6 +4,9 @@ import { cookies } from "next/headers";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import admin from "@/lib/firebase/admin";
+import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
+import { getShopifyBillingAccount } from "@/lib/firestore/shopifyBilling";
+import { hasShopifyInstallationCookie, SHOPIFY_INSTALLATION_COOKIE } from "@/lib/integrations/shopify/appPricing";
 
 export const runtime = "nodejs";
 
@@ -23,6 +26,12 @@ export async function POST() {
     const db = getFirestore(app, "ser3bellum");
 
     const decoded = await auth.verifySessionCookie(sessionCookie, true);
+    const { company } = await getUserCompanyContext(sessionCookie);
+    if (hasShopifyInstallationCookie(cookieStore.get(SHOPIFY_INSTALLATION_COOKIE)?.value) ||
+        (await getShopifyBillingAccount(company?.id))?.provider === "shopify") {
+      return NextResponse.json({ error: "Manage your subscription through Shopify." }, { status: 403 });
+    }
+
 
     const userRef = db.collection("users").doc(decoded.uid);
     const userSnap = await userRef.get();

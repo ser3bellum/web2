@@ -66,9 +66,7 @@ function getCompanyName(company: unknown) {
 export default async function DashboardPrintPage({
   searchParams,
 }: {
-  searchParams?:
-    | DashboardPrintSearchParams
-    | Promise<DashboardPrintSearchParams>;
+  searchParams?: Promise<DashboardPrintSearchParams>;
 }) {
   const params = searchParams
     ? await Promise.resolve(searchParams)

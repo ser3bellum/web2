@@ -17,12 +17,13 @@ import { TrialBanner } from "../components/billing/trialBanner";
 import { NANGO_INTEGRATION_ID } from "app/(app)/lib/integrations";
 import { buildSyncSummaryFromHydrationCards } from "@/lib/ai/buildSyncSummary";
 import { saveSyncSummary } from "@/lib/firestore/saveSyncSummary";
+import { getShopifyBillingAccount } from "@/lib/firestore/shopifyBilling";
 
 type DashboardSearchParams = { from?: string; to?: string };
 const isDev = process.env.NODE_ENV === "development";
 
 export default async function DashboardPage({ searchParams }: {
-  searchParams?: DashboardSearchParams | Promise<DashboardSearchParams>;
+  searchParams?: Promise<DashboardSearchParams>;
 }) {
   const sp = searchParams ? await Promise.resolve(searchParams) : {};
   const range = parseDashboardRange(sp);
@@ -40,17 +41,7 @@ export default async function DashboardPage({ searchParams }: {
   }
   const endUserId = user.id;
 
-const pendingShopifyInstallation = (await cookies()).get(
-  "sb_shopify_installation"
-)?.value;
-
-if (
-  pendingShopifyInstallation &&
-  /^[a-f0-9]{64}$/.test(pendingShopifyInstallation) &&
-  company.ownerUid === endUserId
-) {
-  redirect("/shopify/complete");
-}
+  const billingAccount = await getShopifyBillingAccount(company.id);
 
   const providerConfigKeys = [...new Set(Object.values(NANGO_INTEGRATION_ID))];
   const connectionResults = await Promise.all(providerConfigKeys.map(async (providerConfigKey) => {
@@ -86,11 +77,13 @@ if (
   return (
     <div className="flex w-full flex-col">
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 pb-8 pt-6 md:py-0 md:ml-0 md:pl-1 lg:pr-8">
-        <TrialBanner
-          billingStatus={user.billingStatus ?? user.subscriptionStatus ?? ""}
-          trialEnd={user.trialEnd ?? user.accessUntil ?? null}
-          cancelAtPeriodEnd={user.cancelAtPeriodEnd ?? false}
-        />
+        {billingAccount?.provider !== "shopify" && (
+          <TrialBanner
+            billingStatus={user.billingStatus ?? user.subscriptionStatus ?? ""}
+            trialEnd={user.trialEnd ?? user.accessUntil ?? null}
+            cancelAtPeriodEnd={user.cancelAtPeriodEnd ?? false}
+          />
+        )}
         <SelectableKpiStrip kpis={kpis} labels={dictionary.dashboard.kpis} hydrationCards={hydration.cards} />
         <section>
           <DashboardCardsGrid

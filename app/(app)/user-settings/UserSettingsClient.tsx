@@ -124,12 +124,14 @@ type Props = {
     vatId: string;
     country: string;
   };
+  billedByShopify: boolean;
   dictionary: Dictionary;
 };
 
 export default function UserSettingsClient({
   user,
   company,
+  billedByShopify,
   dictionary,
 }: Props) {
   const router = useRouter();
@@ -579,57 +581,65 @@ export default function UserSettingsClient({
             title={t.billingInformation}
             subtitle={t.billingSubtitle}
           >
-            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4">
-              <div>
-                <div className="text-sm font-medium text-slate-900">
-                  Visa ending in 1234
+            {billedByShopify ? (
+              <a className="text-indigo-700 underline" href="/shopify/billing">
+                {initialLanguage === "fr" ? "Gérer mon abonnement Shopify" : "Manage Shopify subscription"}
+              </a>
+            ) : (
+              <>
+                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4">
+                  <div>
+                    <div className="text-sm font-medium text-slate-900">
+                      Visa ending in 1234
+                    </div>
+                    <div className="text-xs text-slate-500">Expires 12/2025</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                  >
+                    {t.edit}
+                  </button>
                 </div>
-                <div className="text-xs text-slate-500">Expires 12/2025</div>
-              </div>
-              <button
-                type="button"
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
-              >
-                {t.edit}
-              </button>
-            </div>
 
-            <div className="mt-4">
-              <FieldRow
-                label={t.billingAddress}
-                placeholder={t.billingAddressPlaceholder}
-              />
-            </div>
+                <div className="mt-4">
+                  <FieldRow
+                    label={t.billingAddress}
+                    placeholder={t.billingAddressPlaceholder}
+                  />
+                </div>
 
-            <div className="mt-6">
-              <button
-                type="button"
-                className="rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-800"
-              >
-                {t.saveBilling}
-              </button>
-              <p className="mt-2 text-xs text-slate-500">{t.adminOnly}</p>
-            </div>
-            <div className="mt-6 border-t border-slate-200 pt-6">
-  <h3 className="text-sm font-semibold text-slate-900">Subscription</h3>
-  <p className="mt-1 text-sm text-slate-500">
-    Manage your subscription or cancel your plan.
-  </p>
+                <div className="mt-6">
+                  <button
+                    type="button"
+                    className="rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-800"
+                  >
+                    {t.saveBilling}
+                  </button>
+                  <p className="mt-2 text-xs text-slate-500">{t.adminOnly}</p>
+                </div>
+                <div className="mt-6 border-t border-slate-200 pt-6">
+                  <h3 className="text-sm font-semibold text-slate-900">Subscription</h3>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Manage your subscription or cancel your plan.
+                  </p>
 
-  <button
-  type="button"
-  onClick={async () => {
-    try {
-      await openCustomerPortal();
-    } catch (e) {
-      console.error(e);
-    }
-  }}
-  className="mt-4 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
->
-  Cancel subscription
-</button>
-</div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await openCustomerPortal();
+                      } catch (e) {
+                        console.error(e);
+                      }
+                    }}
+                    className="mt-4 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                  >
+                    Cancel subscription
+                  </button>
+                </div>
+              </>
+            )}
 
 <div className="mt-6 border-t border-red-100 pt-6">
   <h3 className="text-sm font-semibold text-red-700">Danger zone</h3>

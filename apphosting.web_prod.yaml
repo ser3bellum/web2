@@ -50,3 +50,22 @@ env:
     secret: SHOPIFY_TOKEN_ENCRYPTION_KEY
     availability:
       - RUNTIME
+  - variable: SHOPIFY_PARTNER_ID
+    secret: SHOPIFY_PARTNER_ID
+    availability:
+      - RUNTIME
+
+  - variable: SHOPIFY_APP_ID
+    secret: SHOPIFY_APP_ID
+    availability:
+      - RUNTIME
+
+  - variable: SHOPIFY_APP_HANDLE
+    secret: SHOPIFY_APP_HANDLE
+    availability:
+      - RUNTIME
+
+  - variable: SHOPIFY_PARTNER_ACCESS_TOKEN
+    secret: SHOPIFY_PARTNER_ACCESS_TOKEN
+    availability:
+      - RUNTIME

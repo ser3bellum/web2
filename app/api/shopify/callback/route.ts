@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { adminDb } from "@/lib/firebase/admin";
+import { SHOPIFY_INSTALLATION_COOKIE } from "@/lib/integrations/shopify/appPricing";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
@@ -107,35 +108,29 @@ if (!tokenData.access_token) {
     { status: 502 }
   );
 }
-    const encryptionKey =
-    process.env.SHOPIFY_TOKEN_ENCRYPTION_KEY;
-
-  if (
-    !encryptionKey ||
-    !/^[a-f0-9]{64}$/i.test(encryptionKey)
-  ) {
-    return NextResponse.json(
-      { error: "Invalid encryption configuration" },
-      { status: 500 }
-    );
+  const identityResponse = await fetch(`https://${shop}/admin/api/2026-10/graphql.json`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Shopify-Access-Token": tokenData.access_token,
+    },
+    body: JSON.stringify({ query: "{ shop { id myshopifyDomain } }" }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000),
+  });
+  const identity = identityResponse.ok ? (await identityResponse.json()) as {
+    data?: { shop?: { id: string; myshopifyDomain: string } };
+    errors?: unknown[];
+  } : null;
+  const shopId = identity?.data?.shop?.id;
+  if (identity?.errors?.length || !shopId || !/^gid:\/\/shopify\/Shop\/\d+$/.test(shopId) ||
+      identity?.data?.shop?.myshopifyDomain?.toLowerCase() !== shop.toLowerCase()) {
+    return NextResponse.json({ error: "Could not verify Shopify store identity" }, { status: 502 });
   }
 
-  const iv = crypto.randomBytes(12);
-
-  const cipher = crypto.createCipheriv(
-    "aes-256-gcm",
-    Buffer.from(encryptionKey, "hex"),
-    iv
-  );
-
-  cipher.setAAD(Buffer.from(shop));
-
-  const encryptedToken = Buffer.concat([
-    cipher.update(tokenData.access_token, "utf8"),
-    cipher.final(),
-  ]);
-
-  const authTag = cipher.getAuthTag();
+  const adminHost = Buffer.from(params.get("host") ?? "", "base64url").toString("utf8");
+  const storeHandle = /^admin\.shopify\.com\/store\/([a-z0-9-]+)$/.exec(adminHost)?.[1] ??
+    shop.toLowerCase().split(".")[0];
 
   const installationId = crypto.randomBytes(32).toString("hex");
 
@@ -144,9 +139,8 @@ if (!tokenData.access_token) {
     .doc(installationId)
     .set({
       shopDomain: shop,
-      encryptedToken: encryptedToken.toString("base64"),
-      iv: iv.toString("base64"),
-      authTag: authTag.toString("base64"),
+      shopId,
+      storeHandle,
       scope: tokenData.scope ?? "",
       status: "pending_onboarding",
       createdAt: new Date(),
@@ -163,7 +157,7 @@ if (!tokenData.access_token) {
   const response = NextResponse.redirect(installUrl);
 
   response.cookies.set(
-    "sb_shopify_installation",
+    SHOPIFY_INSTALLATION_COOKIE,
     installationId,
     {
       httpOnly: true,

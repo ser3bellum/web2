@@ -55,9 +55,7 @@ function getCompanyName(company: unknown) {
 export default async function HistoryPrintPage({
 	searchParams,
 }: {
-	searchParams?:
-		| HistoryPrintSearchParams
-		| Promise<HistoryPrintSearchParams>;
+	searchParams?: Promise<HistoryPrintSearchParams>;
 }) {
 	const params = searchParams
 		? await Promise.resolve(searchParams)
