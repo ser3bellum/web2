@@ -75,40 +75,41 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const tokenResponse = await fetch(
-  `https://${shop}/admin/oauth/access_token`,
-  {
+  const tokenResponse = await fetch(`https://${shop}/admin/oauth/access_token`, {
     method: "POST",
     headers: {
-      "Content-Type": "application/json",
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
     },
-    body: JSON.stringify({
+    body: new URLSearchParams({
       client_id: config.clientId,
       client_secret: config.clientSecret,
       code,
+      expiring: "1",
     }),
     cache: "no-store",
+  });
+
+  if (!tokenResponse.ok) {
+    return NextResponse.json(
+      { error: "Shopify token exchange failed" },
+      { status: 502 },
+    );
   }
-);
 
-if (!tokenResponse.ok) {
-  return NextResponse.json(
-    { error: "Shopify token exchange failed" },
-    { status: 502 }
-  );
-}
+  const tokenData = (await tokenResponse.json()) as {
+    access_token?: string;
+    scope?: string;
+    expires_in?: number;
+  };
 
-const tokenData = (await tokenResponse.json()) as {
-  access_token?: string;
-  scope?: string;
-};
+  if (!tokenData.access_token) {
+    return NextResponse.json(
+      { error: "Missing Shopify access token" },
+      { status: 502 },
+    );
+  }
 
-if (!tokenData.access_token) {
-  return NextResponse.json(
-    { error: "Missing Shopify access token" },
-    { status: 502 }
-  );
-}
   type ShopIdentity = {
     data?: { shop?: { id?: string; myshopifyDomain?: string } };
     errors?: { extensions?: { code?: string } }[];
@@ -146,6 +147,7 @@ if (!tokenData.access_token) {
       status: identityResponse?.status,
       requestId: identityResponse?.headers.get("x-request-id"),
       graphqlErrorCodes: identity?.errors?.map((error) => error.extensions?.code ?? "UNKNOWN"),
+      receivedExpiringToken: typeof tokenData.expires_in === "number" && tokenData.expires_in > 0,
       validShopId,
       hasShopDomain: Boolean(returnedDomain),
       domainMatches: returnedDomain === shop.toLowerCase(),
