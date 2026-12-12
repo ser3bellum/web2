@@ -109,23 +109,47 @@ if (!tokenData.access_token) {
     { status: 502 }
   );
 }
-  const identityResponse = await fetch(`https://${shop}/admin/api/2026-10/graphql.json`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Shopify-Access-Token": tokenData.access_token,
-    },
-    body: JSON.stringify({ query: "{ shop { id myshopifyDomain } }" }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-  });
-  const identity = identityResponse.ok ? (await identityResponse.json()) as {
-    data?: { shop?: { id: string; myshopifyDomain: string } };
-    errors?: unknown[];
-  } : null;
+  type ShopIdentity = {
+    data?: { shop?: { id?: string; myshopifyDomain?: string } };
+    errors?: { extensions?: { code?: string } }[];
+  };
+
+  let identityResponse: Response | undefined;
+  let identity: ShopIdentity | undefined;
+  try {
+    identityResponse = await fetch(`https://${shop}/admin/api/2026-10/graphql.json`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Shopify-Access-Token": tokenData.access_token,
+      },
+      body: JSON.stringify({ query: "{ shop { id myshopifyDomain } }" }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (identityResponse.ok) identity = await identityResponse.json() as ShopIdentity;
+  } catch (error) {
+    console.error("SHOPIFY_STORE_IDENTITY_REQUEST_FAILED", {
+      shop,
+      status: identityResponse?.status,
+      requestId: identityResponse?.headers.get("x-request-id"),
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
+
   const shopId = identity?.data?.shop?.id;
-  if (identity?.errors?.length || !shopId || !/^gid:\/\/shopify\/Shop\/\d+$/.test(shopId) ||
-      identity?.data?.shop?.myshopifyDomain?.toLowerCase() !== shop.toLowerCase()) {
+  const returnedDomain = identity?.data?.shop?.myshopifyDomain?.toLowerCase();
+  const validShopId = Boolean(shopId && /^gid:\/\/shopify\/Shop\/\d+$/.test(shopId));
+  if (identity?.errors?.length || !validShopId || returnedDomain !== shop.toLowerCase()) {
+    console.error("SHOPIFY_STORE_IDENTITY_REJECTED", {
+      shop,
+      status: identityResponse?.status,
+      requestId: identityResponse?.headers.get("x-request-id"),
+      graphqlErrorCodes: identity?.errors?.map((error) => error.extensions?.code ?? "UNKNOWN"),
+      validShopId,
+      hasShopDomain: Boolean(returnedDomain),
+      domainMatches: returnedDomain === shop.toLowerCase(),
+    });
     return NextResponse.json({ error: "Could not verify Shopify store identity" }, { status: 502 });
   }
 
