@@ -10,15 +10,23 @@ import {
 	SHOPIFY_INSTALLATION_COOKIE,
 } from "@/lib/integrations/shopify/appPricing";
 
+import { getShopifyOAuthConfig } from "@/lib/integrations/shopify/oauthConfig";
+
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
+	const config = getShopifyOAuthConfig();
+	if (!config)
+		return NextResponse.json(
+			{ error: "Invalid Shopify configuration" },
+			{ status: 500 },
+		);
 	const session = req.cookies.get("__Host-sb_auth")?.value;
-	if (!session) return NextResponse.redirect(new URL("/login", req.url));
+	if (!session) return NextResponse.redirect(new URL("/login", config.origin));
 
 	const installationId = req.cookies.get(SHOPIFY_INSTALLATION_COOKIE)?.value;
 	if (!hasShopifyInstallationCookie(installationId)) {
-		return NextResponse.redirect(new URL("/dashboard", req.url));
+		return NextResponse.redirect(new URL("/dashboard", config.origin));
 	}
 
 	const context = await getUserCompanyContext(session).catch(
@@ -34,7 +42,7 @@ export async function GET(req: NextRequest) {
 			throw error;
 		},
 	);
-	if (!context) return NextResponse.redirect(new URL("/login", req.url));
+	if (!context) return NextResponse.redirect(new URL("/login", config.origin));
 	const { uid, user, company } = context;
 	if (!user || !company || company.ownerUid !== uid) {
 		return NextResponse.json(
@@ -126,7 +134,7 @@ export async function GET(req: NextRequest) {
 		conflict: "/shopify/billing?setup=conflict",
 		expired: "/shopify/billing?setup=expired",
 	}[outcome];
-	const response = NextResponse.redirect(new URL(destination, req.url));
+	const response = NextResponse.redirect(new URL(destination, config.origin));
 	response.cookies.set(SHOPIFY_INSTALLATION_COOKIE, "", {
 		httpOnly: true,
 		secure: true,

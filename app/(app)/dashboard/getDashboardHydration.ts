@@ -1636,16 +1636,21 @@ const googleAdsConnected = Boolean(googleAdsConnectionId);
         series,
       };
     } catch (e: any) {
-      console.error(
-        "SHOPIFY_SALES_FETCH_FAILED:",
-        e?.response?.data || e?.message || e
-      );
+      const detail = e?.response?.data?.error?.message;
+      const reconnect = typeof detail === "string" &&
+        /refresh limit|refresh the access token/i.test(detail);
+      console.error("SHOPIFY_SALES_FETCH_FAILED", {
+        status: e?.response?.status,
+        reconnect,
+      });
 
       salesStatus = "error";
-      salesValue = "Shopify sales fetch failed";
+      salesValue = reconnect
+        ? "Reconnect Shopify in Settings → Integrations"
+        : "Shopify sales fetch failed";
       salesMeta = {
         ...salesMeta,
-        error: e?.response?.data ?? e?.message ?? "unknown",
+        error: salesValue,
         series: [],
       };
     }

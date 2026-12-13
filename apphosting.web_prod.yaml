@@ -41,6 +41,14 @@ env:
     availability:
       - RUNTIME
 
+  - variable: SHOPIFY_APP_ORIGIN
+    value: https://app.ser3bellum.com
+    availability: [RUNTIME]
+
+  - variable: SHOPIFY_BILLING_MODE
+    value: live
+    availability: [RUNTIME]
+
   - variable: SHOPIFY_CLIENT_SECRET
     secret: SHOPIFY_CLIENT_SECRET
     availability:

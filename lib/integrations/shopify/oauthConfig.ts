@@ -1,6 +1,6 @@
 import "server-only";
 
-const PRODUCTION_ORIGIN = "https://app.ser3bellum.com";
+export const PRODUCTION_ORIGIN = "https://app.ser3bellum.com";
 const PRODUCTION_CLIENT_ID = "f30786d62e574ac4ad4747b7841ebc4e";
 
 export function getShopifyOAuthConfig() {

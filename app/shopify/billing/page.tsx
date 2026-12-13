@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import {
 	billingMarker,
+	billingMode,
 	getShopifySubscription,
-	isTestShop,
 	plan,
 	startApproval,
 } from "@/lib/integrations/shopify/appPricing";
@@ -45,6 +45,7 @@ export default async function ShopifyBillingPage({
 	if (!wrongWorkspace && account?.provider === "stripe" && !setup)
 		redirect("/dashboard");
 	let message: string;
+	const mode = account?.provider === "shopify" ? billingMode(account) : null;
 	let offer = false;
 	let active = false;
 	if (wrongWorkspace) {
@@ -59,11 +60,12 @@ export default async function ShopifyBillingPage({
 	} else {
 		try {
 			active = Boolean(await getShopifySubscription(account));
-			offer = !active && owner && isTestShop(account);
+			offer = !active && owner && mode !== null;
 			if (active) message = "Shopify confirmed your Ser3bellum subscription.";
 			else if (!owner)
 				message = "Ask your workspace owner to approve the plan in Shopify.";
-			else if (!offer) message = "Test billing is unavailable for this store.";
+			else if (!offer)
+				message = "Billing is unavailable for this store in this environment.";
 			else if (approval === "failed")
 				message = "We couldn’t start Shopify approval. Please try again.";
 			else if (approval || charge_id)
@@ -71,7 +73,9 @@ export default async function ShopifyBillingPage({
 					"No active subscription yet. If you declined, try again. If you approved, check the status again shortly.";
 			else
 				message =
-					"Approve this test subscription in Shopify to open your workspace. You won’t be charged.";
+					mode === "test"
+						? "Approve this test subscription in Shopify to open your workspace. You won’t be charged."
+						: `Approve in Shopify to start your free trial. After the trial, Shopify bills $${plan.amount} ${plan.currencyCode} every 30 days until you cancel.`;
 		} catch (error) {
 			message =
 				error instanceof ReconnectRequired

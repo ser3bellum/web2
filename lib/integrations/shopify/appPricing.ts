@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { adminDb } from "@/lib/firebase/admin";
 import { billingToken, ReconnectRequired } from "./billingToken";
-import { getShopifyOAuthConfig } from "./oauthConfig";
+import { getShopifyOAuthConfig, PRODUCTION_ORIGIN } from "./oauthConfig";
 
 export const SHOPIFY_INSTALLATION_COOKIE = "sb_shopify_installation";
 
@@ -33,8 +33,17 @@ export const plan = {
 	interval: "EVERY_30_DAYS",
 	trialDays: 60,
 };
-export function isTestShop(shop: LinkedShop) {
-	return shop.shopDomain === "ser3bellum-billing-test.myshopify.com";
+
+export function billingMode(shop: LinkedShop) {
+	const origin = getShopifyOAuthConfig()?.origin;
+	const mode = process.env.SHOPIFY_BILLING_MODE ?? "test";
+	const testShop = shop.shopDomain === "ser3bellum-billing-test.myshopify.com";
+	if (!origin || !process.env.SHOPIFY_APP_ORIGIN) return null;
+	if (mode === "live" && origin === PRODUCTION_ORIGIN && !testShop)
+		return "live";
+	if (mode === "test" && origin !== PRODUCTION_ORIGIN && testShop)
+		return "test";
+	return null;
 }
 
 async function adminRequest<T>(
@@ -122,11 +131,13 @@ export async function getShopifySubscription(shop: LinkedShop) {
 		)
 	)
 		return null;
+	const mode = billingMode(shop);
+	if (!mode) throw new Error("Shopify billing unavailable");
 	const match = subscriptions.find((sub) => {
 		const pricing = sub.lineItems[0]?.plan.pricingDetails;
 		return (
 			sub.status === "ACTIVE" &&
-			sub.test === isTestShop(shop) &&
+			sub.test === (mode === "test") &&
 			sub.lineItems.length === 1 &&
 			pricing?.__typename === "AppRecurringPricing" &&
 			pricing.interval === plan.interval &&
@@ -140,8 +151,8 @@ export async function getShopifySubscription(shop: LinkedShop) {
 
 export async function startApproval(shop: LinkedShop) {
 	const config = getShopifyOAuthConfig();
-	if (!config || !process.env.SHOPIFY_APP_ORIGIN || !isTestShop(shop))
-		throw new Error("Test billing unavailable");
+	const mode = billingMode(shop);
+	if (!config || !mode) throw new Error("Shopify billing unavailable");
 	if (await getShopifySubscription(shop)) return "/dashboard";
 	const { name, amount, currencyCode, interval, trialDays } = plan;
 	const { appSubscriptionCreate: result } = await adminRequest<{
@@ -151,9 +162,9 @@ export async function startApproval(shop: LinkedShop) {
 		};
 	}>(
 		shop,
-		`mutation Subscribe($name: String!, $returnUrl: URL!, $trialDays: Int!, $items: [AppSubscriptionLineItemInput!]!) {
+		`mutation Subscribe($name: String!, $returnUrl: URL!, $trialDays: Int!, $test: Boolean!, $items: [AppSubscriptionLineItemInput!]!) {
 			appSubscriptionCreate(
-				name: $name, returnUrl: $returnUrl, trialDays: $trialDays, test: true, lineItems: $items
+				name: $name, returnUrl: $returnUrl, trialDays: $trialDays, test: $test, lineItems: $items
 			) {
 				confirmationUrl
 				userErrors { field message }
@@ -162,6 +173,7 @@ export async function startApproval(shop: LinkedShop) {
 		{
 			name,
 			trialDays,
+			test: mode === "test",
 			returnUrl: new URL(
 				`/shopify/billing?approval=returned&context=${billingMarker(shop)}`,
 				config.origin,
