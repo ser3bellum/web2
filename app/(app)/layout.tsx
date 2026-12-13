@@ -9,8 +9,8 @@ import { Sidebar } from "@/app/(app)/components/Sidebar";
 import { TopBar } from "@/app/(app)/components/TopBar";
 import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
 import { adminAuth } from "@/lib/firebase/admin";
-import { getShopifyBillingAccount } from "@/lib/firestore/shopifyBilling";
-import { getShopifySubscription, hasShopifyInstallationCookie, SHOPIFY_INSTALLATION_COOKIE } from "@/lib/integrations/shopify/appPricing";
+import { requireWorkspaceBilling } from "@/lib/integrations/shopify/requireWorkspaceBilling";
+import { hasShopifyInstallationCookie, SHOPIFY_INSTALLATION_COOKIE } from "@/lib/integrations/shopify/appPricing";
 import { findNangoConnectionId } from "@/lib/nango/findConnectionId";
 import { getDictionary } from "@/lib/i18n/getDictionary";
 import { TrialBanner } from "@/app/(app)/components/billing/trialBanner";
@@ -36,16 +36,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     redirect("/shopify/complete");
   }
 
-  const shopifyBilling = await getShopifyBillingAccount(company?.id);
+  const shopifyBilling = await requireWorkspaceBilling(company?.id);
   const billedByShopify = shopifyBilling?.provider === "shopify";
-  if (billedByShopify) {
-    const subscription = await getShopifySubscription(shopifyBilling.shopId).catch((error) => {
-      console.error("SHOPIFY_BILLING_STATUS_FAILED", error);
-      return null;
-    });
-    if (!subscription) redirect("/shopify/billing");
-  }
-
   const endUserId = user.id;
   const dictionary = getDictionary(user.initialLanguage);
 

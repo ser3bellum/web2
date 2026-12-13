@@ -15,6 +15,8 @@ export const getShopifyBillingAccount = cache(
 	async (workspaceId?: string | null) => {
 		if (!workspaceId) return null;
 		const snapshot = await shopifyBillingAccountRef(workspaceId).get();
-		return snapshot.exists ? (snapshot.data() as ShopifyBillingAccount) : null;
+		return snapshot.exists
+			? { ...(snapshot.data() as ShopifyBillingAccount), workspaceId }
+			: null;
 	},
 );

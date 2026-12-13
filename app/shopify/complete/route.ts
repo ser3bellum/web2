@@ -2,8 +2,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
 import { adminDb } from "@/lib/firebase/admin";
 import {
-	shopifyBillingAccountRef,
 	type ShopifyBillingAccount,
+	shopifyBillingAccountRef,
 } from "@/lib/firestore/shopifyBilling";
 import {
 	hasShopifyInstallationCookie,
@@ -89,6 +89,14 @@ export async function GET(req: NextRequest) {
 				? "stripe"
 				: "shopify");
 		transaction.set(accountRef, { shopId, shopDomain, storeHandle, provider });
+		if (provider === "shopify" && installation.billingToken) {
+			transaction.set(
+				adminDb.collection("shopify_billing_tokens").doc(shopRef.id),
+				{
+					token: installation.billingToken,
+				},
+			);
+		}
 		transaction.set(shopRef, { workspaceId: company.id });
 		transaction.set(
 			adminDb

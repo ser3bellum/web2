@@ -1,3 +1,4 @@
+import { encryptToken, type OfflineToken } from "@/lib/integrations/shopify/billingToken";
 import { type NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { getShopifyOAuthConfig } from "@/lib/integrations/shopify/oauthConfig";
@@ -97,11 +98,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const tokenData = (await tokenResponse.json()) as {
-    access_token?: string;
-    scope?: string;
-    expires_in?: number;
-  };
+  const tokenData = (await tokenResponse.json()) as OfflineToken;
 
   if (!tokenData.access_token) {
     return NextResponse.json(
@@ -141,7 +138,7 @@ export async function GET(req: NextRequest) {
   const shopId = identity?.data?.shop?.id;
   const returnedDomain = identity?.data?.shop?.myshopifyDomain?.toLowerCase();
   const validShopId = Boolean(shopId && /^gid:\/\/shopify\/Shop\/\d+$/.test(shopId));
-  if (identity?.errors?.length || !validShopId || returnedDomain !== shop.toLowerCase()) {
+  if (!shopId || identity?.errors?.length || !validShopId || returnedDomain !== shop.toLowerCase()) {
     console.error("SHOPIFY_STORE_IDENTITY_REJECTED", {
       shop,
       status: identityResponse?.status,
@@ -165,6 +162,7 @@ export async function GET(req: NextRequest) {
     .collection("shopify_pending_installations")
     .doc(installationId)
     .set({
+      billingToken: encryptToken(shopId, tokenData),
       shopDomain: shop,
       shopId,
       storeHandle,

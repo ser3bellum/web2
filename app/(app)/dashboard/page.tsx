@@ -17,7 +17,7 @@ import { TrialBanner } from "../components/billing/trialBanner";
 import { NANGO_INTEGRATION_ID } from "app/(app)/lib/integrations";
 import { buildSyncSummaryFromHydrationCards } from "@/lib/ai/buildSyncSummary";
 import { saveSyncSummary } from "@/lib/firestore/saveSyncSummary";
-import { getShopifyBillingAccount } from "@/lib/firestore/shopifyBilling";
+import { requireWorkspaceBilling } from "@/lib/integrations/shopify/requireWorkspaceBilling";
 
 type DashboardSearchParams = { from?: string; to?: string };
 const isDev = process.env.NODE_ENV === "development";
@@ -41,7 +41,7 @@ export default async function DashboardPage({ searchParams }: {
   }
   const endUserId = user.id;
 
-  const billingAccount = await getShopifyBillingAccount(company.id);
+  const billingAccount = await requireWorkspaceBilling(company.id);
 
   const providerConfigKeys = [...new Set(Object.values(NANGO_INTEGRATION_ID))];
   const connectionResults = await Promise.all(providerConfigKeys.map(async (providerConfigKey) => {

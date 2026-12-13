@@ -1,46 +1,56 @@
-import Link from "next/link";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
-import { adminAuth } from "@/lib/firebase/admin";
-import { getShopifyBillingAccount } from "@/lib/firestore/shopifyBilling";
 import {
+	billingMarker,
 	getShopifySubscription,
-	hasShopifyInstallationCookie,
-	SHOPIFY_INSTALLATION_COOKIE,
-	shopifyPricingUrl,
+	isTestShop,
+	plan,
+	startApproval,
 } from "@/lib/integrations/shopify/appPricing";
+import { ReconnectRequired } from "@/lib/integrations/shopify/billingToken";
+import { billingContext } from "./context";
+
+async function subscribe(marker: string) {
+	"use server";
+	const { account, owner } = await billingContext();
+	if (
+		!owner ||
+		account?.provider !== "shopify" ||
+		billingMarker(account) !== marker
+	)
+		redirect("/shopify/billing");
+	let destination: string;
+	try {
+		destination = await startApproval(account);
+	} catch {
+		redirect("/shopify/billing?approval=failed");
+	}
+	redirect(destination);
+}
 
 export default async function ShopifyBillingPage({
 	searchParams,
 }: {
-	searchParams: Promise<{ setup?: string }>;
+	searchParams: Promise<{
+		setup?: string;
+		approval?: string;
+		charge_id?: string;
+		context?: string;
+	}>;
 }) {
-	const cookieStore = await cookies();
-	const session = cookieStore.get("__Host-sb_auth")?.value;
-	if (
-		!session ||
-		!(await adminAuth.verifySessionCookie(session, true).catch(() => null))
-	) {
-		redirect("/login");
-	}
-	if (
-		hasShopifyInstallationCookie(
-			cookieStore.get(SHOPIFY_INSTALLATION_COOKIE)?.value,
-		)
-	) {
-		redirect("/shopify/complete");
-	}
-
-	const { setup } = await searchParams;
-	const { company } = await getUserCompanyContext(session);
-	const account = await getShopifyBillingAccount(company?.id);
-	if (account?.provider === "stripe" && !setup) redirect("/dashboard");
-
-	let pricingUrl: string | null = null;
-	let subscribed = false;
+	const { account, owner } = await billingContext();
+	const { setup, approval, charge_id, context } = await searchParams;
+	const wrongWorkspace =
+		(approval === "returned" || context !== undefined) &&
+		(account?.provider !== "shopify" || context !== billingMarker(account));
+	if (!wrongWorkspace && account?.provider === "stripe" && !setup)
+		redirect("/dashboard");
 	let message: string;
-	if (setup === "conflict") {
+	let offer = false;
+	let active = false;
+	if (wrongWorkspace) {
+		message =
+			"Switch to the workspace that started this approval, then check its subscription.";
+	} else if (setup === "conflict") {
 		message =
 			"This store or workspace is already linked. Sign in to the linked workspace or contact support.";
 	} else if (account?.provider !== "shopify") {
@@ -48,46 +58,66 @@ export default async function ShopifyBillingPage({
 			"Open Ser3bellum from Shopify Admin to finish linking your store.";
 	} else {
 		try {
-			pricingUrl = shopifyPricingUrl(account.storeHandle);
-			subscribed = Boolean(await getShopifySubscription(account.shopId));
-			message = subscribed
-				? "Shopify confirmed your Ser3bellum subscription."
-				: "Choose and approve a plan in Shopify to activate your workspace.";
+			active = Boolean(await getShopifySubscription(account));
+			offer = !active && owner && isTestShop(account);
+			if (active) message = "Shopify confirmed your Ser3bellum subscription.";
+			else if (!owner)
+				message = "Ask your workspace owner to approve the plan in Shopify.";
+			else if (!offer) message = "Test billing is unavailable for this store.";
+			else if (approval === "failed")
+				message = "We couldn’t start Shopify approval. Please try again.";
+			else if (approval || charge_id)
+				message =
+					"No active subscription yet. If you declined, try again. If you approved, check the status again shortly.";
+			else
+				message =
+					"Approve this test subscription in Shopify to open your workspace. You won’t be charged.";
 		} catch (error) {
-			console.error("SHOPIFY_BILLING_STATUS_FAILED", error);
 			message =
-				"We couldn’t verify your subscription with Shopify. Please try again.";
+				error instanceof ReconnectRequired
+					? "Reopen Ser3bellum from Shopify Admin to reconnect your store."
+					: "We couldn’t verify your subscription with Shopify. Check again or contact support.";
 		}
 	}
-
 	return (
-		<main className="flex min-h-screen items-center justify-center px-6">
+		<main className="flex min-h-screen items-center justify-center bg-slate-50 px-6">
 			<div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
 				<h1 className="text-2xl font-semibold text-slate-900">
 					Shopify billing
 				</h1>
 				<p className="mt-3 text-slate-600">{message}</p>
-				{pricingUrl && (
-					<a
-						className="mt-6 inline-block rounded-lg bg-indigo-600 px-5 py-3 text-white"
-						href={pricingUrl}
+				{offer && account && (
+					<form
+						action={subscribe.bind(null, billingMarker(account))}
+						className="mt-6 rounded-2xl border border-indigo-200 p-6"
 					>
-						{subscribed ? "Manage plan in Shopify" : "View plans in Shopify"}
+						<h2 className="text-xl font-semibold">{plan.name}</h2>
+						<p className="text-sm text-slate-500">{account?.shopDomain}</p>
+						<p className="mt-4">
+							<strong className="text-3xl">${plan.amount}</strong>{" "}
+							{plan.currencyCode} / month
+						</p>
+						<p className="mt-2 text-indigo-700">
+							{plan.trialDays}-day free trial
+						</p>
+						<button
+							type="submit"
+							className="mt-6 w-full rounded-lg bg-indigo-600 px-5 py-3 font-medium text-white hover:bg-indigo-700"
+						>
+							{approval || charge_id
+								? "Retry approval in Shopify"
+								: "Continue to Shopify"}
+						</button>
+					</form>
+				)}
+				{account?.provider === "shopify" && (
+					<a
+						className="mt-5 inline-block text-indigo-700 underline"
+						href={active ? "/dashboard" : "/shopify/billing"}
+					>
+						{active ? "Open dashboard" : "Check subscription status"}
 					</a>
 				)}
-				<div className="mt-4">
-					{subscribed ? (
-						<Link className="text-indigo-700 underline" href="/dashboard">
-							Open dashboard
-						</Link>
-					) : (
-						account?.provider === "shopify" && (
-							<a className="text-indigo-700 underline" href="/shopify/billing">
-								Check subscription status
-							</a>
-						)
-					)}
-				</div>
 			</div>
 		</main>
 	);
