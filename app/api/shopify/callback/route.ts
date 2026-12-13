@@ -1,12 +1,15 @@
-import { NextRequest, NextResponse } from "next/server";
+import { encryptToken, type OfflineToken } from "@/lib/integrations/shopify/billingToken";
+import { type NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
+import { getShopifyOAuthConfig } from "@/lib/integrations/shopify/oauthConfig";
 import { adminDb } from "@/lib/firebase/admin";
+import { SHOPIFY_INSTALLATION_COOKIE } from "@/lib/integrations/shopify/appPricing";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const secret = process.env.SHOPIFY_CLIENT_SECRET;
+  const config = getShopifyOAuthConfig();
 
-  if (!secret) {
+  if (!config) {
     return NextResponse.json(
       { error: "Server configuration error" },
       { status: 500 }
@@ -57,7 +60,7 @@ export async function GET(req: NextRequest) {
     .join("&");
 
   const expected = crypto
-    .createHmac("sha256", secret)
+    .createHmac("sha256", config.clientSecret)
     .update(message)
     .digest();
 
@@ -73,69 +76,85 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const tokenResponse = await fetch(
-  `https://${shop}/admin/oauth/access_token`,
-  {
+  const tokenResponse = await fetch(`https://${shop}/admin/oauth/access_token`, {
     method: "POST",
     headers: {
-      "Content-Type": "application/json",
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
     },
-    body: JSON.stringify({
-      client_id: "f30786d62e574ac4ad4747b7841ebc4e",
-      client_secret: secret,
+    body: new URLSearchParams({
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
       code,
+      expiring: "1",
     }),
     cache: "no-store",
-  }
-);
+  });
 
-if (!tokenResponse.ok) {
-  return NextResponse.json(
-    { error: "Shopify token exchange failed" },
-    { status: 502 }
-  );
-}
-
-const tokenData = (await tokenResponse.json()) as {
-  access_token?: string;
-  scope?: string;
-};
-
-if (!tokenData.access_token) {
-  return NextResponse.json(
-    { error: "Missing Shopify access token" },
-    { status: 502 }
-  );
-}
-    const encryptionKey =
-    process.env.SHOPIFY_TOKEN_ENCRYPTION_KEY;
-
-  if (
-    !encryptionKey ||
-    !/^[a-f0-9]{64}$/i.test(encryptionKey)
-  ) {
+  if (!tokenResponse.ok) {
     return NextResponse.json(
-      { error: "Invalid encryption configuration" },
-      { status: 500 }
+      { error: "Shopify token exchange failed" },
+      { status: 502 },
     );
   }
 
-  const iv = crypto.randomBytes(12);
+  const tokenData = (await tokenResponse.json()) as OfflineToken;
 
-  const cipher = crypto.createCipheriv(
-    "aes-256-gcm",
-    Buffer.from(encryptionKey, "hex"),
-    iv
-  );
+  if (!tokenData.access_token) {
+    return NextResponse.json(
+      { error: "Missing Shopify access token" },
+      { status: 502 },
+    );
+  }
 
-  cipher.setAAD(Buffer.from(shop));
+  type ShopIdentity = {
+    data?: { shop?: { id?: string; myshopifyDomain?: string } };
+    errors?: { extensions?: { code?: string } }[];
+  };
 
-  const encryptedToken = Buffer.concat([
-    cipher.update(tokenData.access_token, "utf8"),
-    cipher.final(),
-  ]);
+  let identityResponse: Response | undefined;
+  let identity: ShopIdentity | undefined;
+  try {
+    identityResponse = await fetch(`https://${shop}/admin/api/2026-10/graphql.json`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Shopify-Access-Token": tokenData.access_token,
+      },
+      body: JSON.stringify({ query: "{ shop { id myshopifyDomain } }" }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (identityResponse.ok) identity = await identityResponse.json() as ShopIdentity;
+  } catch (error) {
+    console.error("SHOPIFY_STORE_IDENTITY_REQUEST_FAILED", {
+      shop,
+      status: identityResponse?.status,
+      requestId: identityResponse?.headers.get("x-request-id"),
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+  }
 
-  const authTag = cipher.getAuthTag();
+  const shopId = identity?.data?.shop?.id;
+  const returnedDomain = identity?.data?.shop?.myshopifyDomain?.toLowerCase();
+  const validShopId = Boolean(shopId && /^gid:\/\/shopify\/Shop\/\d+$/.test(shopId));
+  if (!shopId || identity?.errors?.length || !validShopId || returnedDomain !== shop.toLowerCase()) {
+    console.error("SHOPIFY_STORE_IDENTITY_REJECTED", {
+      shop,
+      status: identityResponse?.status,
+      requestId: identityResponse?.headers.get("x-request-id"),
+      graphqlErrorCodes: identity?.errors?.map((error) => error.extensions?.code ?? "UNKNOWN"),
+      receivedExpiringToken: typeof tokenData.expires_in === "number" && tokenData.expires_in > 0,
+      validShopId,
+      hasShopDomain: Boolean(returnedDomain),
+      domainMatches: returnedDomain === shop.toLowerCase(),
+    });
+    return NextResponse.json({ error: "Could not verify Shopify store identity" }, { status: 502 });
+  }
+
+  const adminHost = Buffer.from(params.get("host") ?? "", "base64url").toString("utf8");
+  const storeHandle = /^admin\.shopify\.com\/store\/([a-z0-9-]+)$/.exec(adminHost)?.[1] ??
+    shop.toLowerCase().split(".")[0];
 
   const installationId = crypto.randomBytes(32).toString("hex");
 
@@ -143,19 +162,17 @@ if (!tokenData.access_token) {
     .collection("shopify_pending_installations")
     .doc(installationId)
     .set({
+      billingToken: encryptToken(shopId, tokenData),
       shopDomain: shop,
-      encryptedToken: encryptedToken.toString("base64"),
-      iv: iv.toString("base64"),
-      authTag: authTag.toString("base64"),
+      shopId,
+      storeHandle,
       scope: tokenData.scope ?? "",
       status: "pending_onboarding",
       createdAt: new Date(),
       expiresAt: new Date(Date.now() + 30 * 60 * 1000),
     });
 
-  const installUrl = new URL(
-    "https://app.ser3bellum.com/shopify/install"
-  );
+  const installUrl = new URL("/shopify/install", config.origin);
 
   installUrl.searchParams.set("shop", shop);
   installUrl.searchParams.set("source", "shopify");
@@ -163,7 +180,7 @@ if (!tokenData.access_token) {
   const response = NextResponse.redirect(installUrl);
 
   response.cookies.set(
-    "sb_shopify_installation",
+    SHOPIFY_INSTALLATION_COOKIE,
     installationId,
     {
       httpOnly: true,

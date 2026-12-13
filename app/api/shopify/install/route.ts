@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
+import { getShopifyOAuthConfig } from "@/lib/integrations/shopify/oauthConfig";
 
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const secret = process.env.SHOPIFY_CLIENT_SECRET;
+  const config = getShopifyOAuthConfig();
 
-  if (!secret) {
+  if (!config) {
     return NextResponse.json(
       { error: "Server configuration error" },
       { status: 500 }
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
     .join("&");
 
   const expected = crypto
-    .createHmac("sha256", secret)
+    .createHmac("sha256", config.clientSecret)
     .update(message)
     .digest();
 
@@ -81,7 +82,7 @@ export async function GET(req: NextRequest) {
 
   authorizationUrl.searchParams.set(
     "client_id",
-    "f30786d62e574ac4ad4747b7841ebc4e"
+    config.clientId
   );
 
   authorizationUrl.searchParams.set(
@@ -91,7 +92,7 @@ export async function GET(req: NextRequest) {
 
   authorizationUrl.searchParams.set(
     "redirect_uri",
-    "https://app.ser3bellum.com/api/shopify/callback"
+    new URL("/api/shopify/callback", config.origin).href
   );
 
   authorizationUrl.searchParams.set("state", state);

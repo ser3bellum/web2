@@ -9,6 +9,8 @@ import { Sidebar } from "@/app/(app)/components/Sidebar";
 import { TopBar } from "@/app/(app)/components/TopBar";
 import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
 import { adminAuth } from "@/lib/firebase/admin";
+import { requireWorkspaceBilling } from "@/lib/integrations/shopify/requireWorkspaceBilling";
+import { hasShopifyInstallationCookie, SHOPIFY_INSTALLATION_COOKIE } from "@/lib/integrations/shopify/appPricing";
 import { findNangoConnectionId } from "@/lib/nango/findConnectionId";
 import { getDictionary } from "@/lib/i18n/getDictionary";
 import { TrialBanner } from "@/app/(app)/components/billing/trialBanner";
@@ -30,6 +32,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   if (!user?.id) redirect("/login");
 
+  if (hasShopifyInstallationCookie(cookieStore.get(SHOPIFY_INSTALLATION_COOKIE)?.value)) {
+    redirect("/shopify/complete");
+  }
+
+  const shopifyBilling = await requireWorkspaceBilling(company?.id);
+  const billedByShopify = shopifyBilling?.provider === "shopify";
   const endUserId = user.id;
   const dictionary = getDictionary(user.initialLanguage);
 
@@ -107,13 +115,15 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
           <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-transparent pt-[var(--app-header-height)]">
             <div className="px-4 pt-6 lg:px-8">
-              <TrialBanner
-                billingStatus={
-                  user.billingStatus ?? user.subscriptionStatus ?? ""
-                }
-                trialEnd={trialEnd}
-                cancelAtPeriodEnd={user.cancelAtPeriodEnd ?? false}
-              />
+              {!billedByShopify && (
+                <TrialBanner
+                  billingStatus={
+                    user.billingStatus ?? user.subscriptionStatus ?? ""
+                  }
+                  trialEnd={trialEnd}
+                  cancelAtPeriodEnd={user.cancelAtPeriodEnd ?? false}
+                />
+              )}
             </div>
 
             {children}

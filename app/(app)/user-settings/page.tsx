@@ -2,6 +2,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
+import { getShopifyBillingAccount } from "@/lib/firestore/shopifyBilling";
 import { getDictionary } from "@/lib/i18n/getDictionary";
 import UserSettingsClient from "./UserSettingsClient";
 
@@ -12,6 +13,7 @@ export default async function UserSettingsPage() {
   const { user, company } = await getUserCompanyContext(session);
   if (!user) redirect("/login");
 
+  const billingAccount = await getShopifyBillingAccount(company?.id);
   const dictionary = getDictionary(user.initialLanguage);
 
   return (
@@ -33,6 +35,7 @@ export default async function UserSettingsPage() {
         vatId: company?.vatId ?? "",
         country: company?.country ?? "",
       }}
+      billedByShopify={billingAccount?.provider === "shopify"}
       dictionary={dictionary}
     />
   );

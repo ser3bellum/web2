@@ -1,32 +1,34 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { getUserCompanyContext } from "@/lib/data/getUserCompanyContext";
+import { adminAuth } from "@/lib/firebase/admin";
+import { getShopifyBillingAccount } from "@/lib/firestore/shopifyBilling";
+import {
+	hasShopifyInstallationCookie,
+	SHOPIFY_INSTALLATION_COOKIE,
+} from "@/lib/integrations/shopify/appPricing";
+import StripePricing from "./StripePricing";
 
-"use client";
-import Script from "next/script";
+export default async function BillingPage() {
+	const cookieStore = await cookies();
+	if (
+		hasShopifyInstallationCookie(
+			cookieStore.get(SHOPIFY_INSTALLATION_COOKIE)?.value,
+		)
+	) {
+		redirect("/shopify/complete");
+	}
 
-export default function BillingPage() {
-  return (
-    <main className="min-h-screen flex items-center justify-center px-6">
-      <div className="w-full max-w-5xl rounded-3xl border border-zinc-200 bg-white p-8 shadow-sm">
-        <div className="mb-8 text-center">
-          <h1 className="text-4xl font-semibold">
-            Activate your workspace
-          </h1>
+	const session = cookieStore.get("__Host-sb_auth")?.value;
+	if (
+		session &&
+		(await adminAuth.verifySessionCookie(session, true).catch(() => null))
+	) {
+		const { company } = await getUserCompanyContext(session);
+		if ((await getShopifyBillingAccount(company?.id))?.provider === "shopify") {
+			redirect("/shopify/billing");
+		}
+	}
 
-          <p className="mt-3 text-zinc-500">
-            Choose the plan that fits your business.
-          </p>
-        </div>
-
-        <Script
-          async
-          src="https://js.stripe.com/v3/pricing-table.js"
-          strategy="lazyOnload"
-        />
-
-        <stripe-pricing-table
-          pricing-table-id="prctbl_1TWwt9BSfxMyBNyWYmysLuyj"
-          publishable-key="pk_live_51TTkxbBSfxMyBNyWkH4OEeNVLoaxeKSrMUk8gY6r9zEuVNJHBS8BMl2uX2Jmqw76IUPNVUi1p711wEvRTYdf6A5c00EejZG8lK"
-        />
-      </div>
-    </main>
-  );
+	return <StripePricing />;
 }
